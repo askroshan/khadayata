@@ -11,6 +11,11 @@ on:
         options:
           - "true"
           - "false"
+      only_emails:
+        description: "Optional comma-separated list of specific emails to verify and invite"
+        required: false
+        default: ""
+        type: string
 
 jobs:
   verify-and-invite:
@@ -28,6 +33,7 @@ jobs:
       - name: Run matrimonial email verification & invite script on VPS
         env:
           DRY_RUN: ${{ inputs.dry_run }}
+          ONLY_EMAILS: ${{ inputs.only_emails }}
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
         run: |
@@ -38,6 +44,7 @@ jobs:
 
           ssh -i ~/.ssh/deploy_key -p "${{ secrets.VPS_SSH_PORT }}" "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}" \
             "DRY_RUN=$(printf '%q' "$DRY_RUN") \
+             ONLY_EMAILS=$(printf '%q' "$ONLY_EMAILS") \
              VITE_SUPABASE_URL=$(printf '%q' "$VITE_SUPABASE_URL") \
              VITE_SUPABASE_PUBLISHABLE_KEY=$(printf '%q' "$VITE_SUPABASE_PUBLISHABLE_KEY") \
              bash -s" <<'EOF'
@@ -114,14 +121,24 @@ jobs:
           docker exec "${DB_CONTAINER}" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c "
             BEGIN;
 
-            -- Ensure first-email-only on contact_email & auth.users.email
+            -- Ensure first-email-only on contact_email & auth.users.email and fix Gmail typos (including @gmal.com)
             UPDATE public.matrimonial_profiles
             SET contact_email = regexp_replace(
               lower(trim(split_part(split_part(contact_email, ',', 1), ';', 1))),
-              '@(gmil|gmai)\\.com$|@gmail\\.con$', '@gmail.com', 'i'
+              '@(gmil|gmai|gmal)\\.com$|@gmail\\.con$', '@gmail.com', 'i'
             )
             WHERE contact_email IS NOT NULL
-              AND (contact_email LIKE '%,%' OR contact_email LIKE '%;%' OR contact_email ~* '@(gmil|gmai)\\.com$|@gmail\\.con$');
+              AND (contact_email LIKE '%,%' OR contact_email LIKE '%;%' OR contact_email ~* '@(gmil|gmai|gmal)\\.com$|@gmail\\.con$');
+
+            UPDATE auth.users u
+            SET email = regexp_replace(lower(trim(u.email)), '@(gmil|gmai|gmal)\\.com$|@gmail\\.con$', '@gmail.com', 'i'),
+                updated_at = now()
+            WHERE u.email ~* '@(gmil|gmai|gmal)\\.com$|@gmail\\.con$'
+              AND NOT EXISTS (
+                SELECT 1 FROM auth.users u2
+                WHERE u2.id <> u.id
+                  AND lower(u2.email) = regexp_replace(lower(trim(u.email)), '@(gmil|gmai|gmal)\\.com$|@gmail\\.con$', '@gmail.com', 'i')
+              );
 
             CREATE TEMP TABLE tmp_relink AS
             SELECT DISTINCT ON (mp.id)
@@ -201,26 +218,48 @@ jobs:
           "
           rm -f /tmp/matrimonial_db_snapshot.json /tmp/matrimonial_backfill.sql || true
 
-          # 4. Export ONLY newly re-linked profiles (updated in last 5 min) so we do not re-email the 83 already invited today
-          docker exec "${DB_CONTAINER}" psql -U postgres -d postgres -t -A -c "
-            SELECT COALESCE(json_agg(row_to_json(t)), '[]'::json)
-            FROM (
-              SELECT
-                mp.id AS profile_id,
-                m.id AS member_id,
-                m.user_id,
-                m.first_name,
-                m.last_name,
-                m.onboarding_completed,
-                u.email,
-                u.last_sign_in_at
-              FROM public.matrimonial_profiles mp
-              JOIN public.members m ON m.id = mp.member_id
-              LEFT JOIN auth.users u ON u.id = m.user_id
-              WHERE mp.deleted_at IS NULL
-                AND mp.updated_at >= now() - interval '5 minutes'
-            ) t;
-          " > /tmp/matrimonial_candidates.json
+          # 4. Export candidates (either ONLY_EMAILS if provided, or newly re-linked profiles)
+          if [ -n "${ONLY_EMAILS}" ]; then
+            docker exec "${DB_CONTAINER}" psql -U postgres -d postgres -t -A -v emails="${ONLY_EMAILS}" -c "
+              SELECT COALESCE(json_agg(row_to_json(t)), '[]'::json)
+              FROM (
+                SELECT
+                  mp.id AS profile_id,
+                  m.id AS member_id,
+                  m.user_id,
+                  m.first_name,
+                  m.last_name,
+                  m.onboarding_completed,
+                  u.email,
+                  u.last_sign_in_at
+                FROM public.matrimonial_profiles mp
+                JOIN public.members m ON m.id = mp.member_id
+                LEFT JOIN auth.users u ON u.id = m.user_id
+                WHERE mp.deleted_at IS NULL
+                  AND lower(trim(u.email)) = ANY(string_to_array(lower(:'emails'), ','))
+              ) t;
+            " > /tmp/matrimonial_candidates.json
+          else
+            docker exec "${DB_CONTAINER}" psql -U postgres -d postgres -t -A -c "
+              SELECT COALESCE(json_agg(row_to_json(t)), '[]'::json)
+              FROM (
+                SELECT
+                  mp.id AS profile_id,
+                  m.id AS member_id,
+                  m.user_id,
+                  m.first_name,
+                  m.last_name,
+                  m.onboarding_completed,
+                  u.email,
+                  u.last_sign_in_at
+                FROM public.matrimonial_profiles mp
+                JOIN public.members m ON m.id = mp.member_id
+                LEFT JOIN auth.users u ON u.id = m.user_id
+                WHERE mp.deleted_at IS NULL
+                  AND mp.updated_at >= now() - interval '5 minutes'
+              ) t;
+            " > /tmp/matrimonial_candidates.json
+          fi
 
           docker run --rm --network host \
             -e SUPABASE_URL="${VITE_SUPABASE_URL}" \
