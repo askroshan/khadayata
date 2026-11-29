@@ -20,6 +20,8 @@ const SCAN_DIRS = [
 const ROUTE_PATTERNS: RegExp[] = [
   /^\/$/,
   /^\/auth$/,
+  /^\/forgot-password$/,
+  /^\/auth\/v1\/verify$/,
   /^\/onboarding$/,
   /^\/dashboard$/,
   /^\/reset-password$/,

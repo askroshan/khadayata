@@ -1,5 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { pickInviteeName } from "../send-email/templates.ts";
+import { buildResetActionUrl, classifyGenerateLinkError, resolveSafeSiteOrigin } from "./link-utils.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -17,9 +19,10 @@ Deno.serve(async (req: Request) => {
   }
 
   try {
-    const { email, type } = await req.json() as {
+    const { email, type, redirect_origin } = await req.json() as {
       email: string;
       type?: "recovery" | "signup";
+      redirect_origin?: string;
     };
     console.log("send-reset-email request", { email, type });
 
@@ -32,7 +35,13 @@ Deno.serve(async (req: Request) => {
 
     const normalizedEmail = email.trim().toLowerCase();
     const linkType = type === "signup" ? "signup" : "recovery";
-    console.log("Generating link for", normalizedEmail, "type:", linkType);
+    const siteOrigin = resolveSafeSiteOrigin(
+      redirect_origin ?? req.headers.get("origin") ?? Deno.env.get("PUBLIC_SITE_URL"),
+    );
+    const redirectTo = linkType === "signup"
+      ? `${siteOrigin}/dashboard`
+      : `${siteOrigin}/reset-password`;
+    console.log("Generating link for", normalizedEmail, "type:", linkType, "origin:", siteOrigin);
 
     const adminClient = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, {
       auth: { autoRefreshToken: false, persistSession: false },
@@ -41,14 +50,23 @@ Deno.serve(async (req: Request) => {
     const { data: linkData, error: linkErr } = await adminClient.auth.admin.generateLink({
       type: linkType,
       email: normalizedEmail,
+      options: { redirectTo },
     });
     console.log("generateLink result", { hasError: !!linkErr, error: linkErr?.message });
 
     if (linkErr) {
-      const msg = (linkErr.message ?? "").toLowerCase();
-      if (msg.includes("not found") || msg.includes("no user")) {
+      const kind = classifyGenerateLinkError(linkErr.message, linkType);
+      if (kind === "user_not_found") {
         console.log("User not found for email:", normalizedEmail, "returning success (security)");
         return new Response(JSON.stringify({ success: true }), {
+          status: 200,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+      if (kind === "already_confirmed") {
+        // Email already confirmed (e.g. mailer autoconfirm on): nothing to verify.
+        console.log("Signup email already confirmed for:", normalizedEmail);
+        return new Response(JSON.stringify({ success: true, already_confirmed: true }), {
           status: 200,
           headers: { ...corsHeaders, "Content-Type": "application/json" },
         });
@@ -60,7 +78,7 @@ Deno.serve(async (req: Request) => {
       });
     }
 
-    if (!linkData?.properties?.action_link) {
+    if (!linkData?.properties?.action_link && !linkData?.properties?.hashed_token) {
       return new Response(JSON.stringify({ error: "Failed to generate link" }), {
         status: 500,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -72,10 +90,13 @@ Deno.serve(async (req: Request) => {
     if (userId) {
       const { data: member } = await adminClient
         .from("members")
-        .select("first_name")
+        .select("first_name, last_name")
         .eq("user_id", userId)
         .maybeSingle();
-      firstName = member?.first_name ?? linkData.user?.user_metadata?.first_name ?? "Member";
+      firstName = pickInviteeName(
+        member,
+        linkData.user?.user_metadata as { first_name?: string; last_name?: string } | null,
+      );
     }
 
     const template = linkType === "signup" ? "email_verification" : "password_reset";
@@ -84,6 +105,12 @@ Deno.serve(async (req: Request) => {
     console.log("Calling send-email with template:", template, "for:", normalizedEmail);
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 30000);
+
+    const actionUrl = buildResetActionUrl(
+      linkData.properties ?? {},
+      linkType,
+      siteOrigin,
+    );
 
     const emailRes = await fetch(`${SUPABASE_URL}/functions/v1/send-email`, {
       method: "POST",
@@ -97,7 +124,7 @@ Deno.serve(async (req: Request) => {
         template,
         vars: {
           name: firstName,
-          [varKey]: linkData.properties.action_link,
+          [varKey]: actionUrl,
         },
       }),
       signal: controller.signal,

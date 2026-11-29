@@ -2,16 +2,21 @@ import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Routes, Route, useLocation } from "react-router-dom";
+import { BrowserRouter, Routes, Route, useLocation, useNavigate } from "react-router-dom";
 import { useEffect } from "react";
 
 function ScrollToTop() {
   const { pathname, hash } = useLocation();
+  const navigate = useNavigate();
   useEffect(() => {
+    if (hash.includes("type=recovery") && pathname !== "/reset-password") {
+      navigate(`/reset-password${hash}`, { replace: true });
+      return;
+    }
     if (!hash) {
       window.scrollTo({ top: 0, behavior: "instant" });
     }
-  }, [pathname, hash]);
+  }, [pathname, hash, navigate]);
   return null;
 }
 import { ErrorBoundary } from "@/components/ErrorBoundary";
@@ -22,6 +27,7 @@ import Auth from "./pages/Auth";
 import Onboarding from "./pages/Onboarding";
 import Dashboard from "./pages/Dashboard";
 import ResetPassword from "./pages/ResetPassword";
+import AuthVerifyRedirect from "./pages/AuthVerifyRedirect";
 import Directory from "./pages/Directory";
 import MemberProfile from "./pages/MemberProfile";
 import Events from "./pages/Events";
@@ -77,6 +83,8 @@ const App = () => (
             <Routes>
               <Route path="/" element={<Index />} />
               <Route path="/auth" element={<Auth />} />
+              <Route path="/forgot-password" element={<Auth />} />
+              <Route path="/auth/v1/verify" element={<AuthVerifyRedirect />} />
               <Route path="/onboarding" element={<Onboarding />} />
               <Route path="/dashboard" element={<Dashboard />} />
               <Route path="/reset-password" element={<ResetPassword />} />

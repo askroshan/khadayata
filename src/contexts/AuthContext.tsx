@@ -50,12 +50,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const { error } = await supabase.auth.signUp({
       email,
       password,
-      options: { emailRedirectTo: `${window.location.origin}/reset-password` },
+      options: { emailRedirectTo: `${window.location.origin}/dashboard` },
     });
     if (!error) {
       try {
         const { error: emailErr } = await supabase.functions.invoke("send-reset-email", {
-          body: { email, type: "signup" },
+          body: { email, type: "signup", redirect_origin: window.location.origin },
         });
         if (emailErr) throw emailErr;
       } catch (emailErr) {

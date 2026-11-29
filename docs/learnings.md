@@ -71,3 +71,20 @@ user correction, or operational gotcha must append an entry here (see
 - **Root cause**: `supabase.auth.signInWithPassword()` fires `onAuthStateChange("SIGNED_IN", session)` immediately before `admin-login-otp` responds with `{ required: true }`. Because `AuthContext` exposed `user` while `pendingAdminOtp` was still `false`, `Auth.tsx` immediately redirected to `/dashboard` before the 6-digit OTP form could be displayed.
 - **Guardrail**: Track `checkingAdminOtp` in `AuthContext` before calling `signInWithPassword` and withhold `user`/`session` (`null`) whenever `checkingAdminOtp || pendingAdminOtp` is true, so neither `Auth.tsx` nor any protected route unlocks until `verifyAdminOtp()` succeeds.
 - **Regression test**: `src/test/admin-otp.test.ts` (`AuthContext admin OTP gating (regression)`).
+
+### 2026-11-29 — Password Reset 404 Error (`/auth/v1/verify` Reverse-Proxy Prefix & Missing `redirectTo`)
+- **Symptom**: Users clicking the password reset email link (or visiting `/forgot-password`) landed on the SPA 404 "Page Not Found" screen.
+- **Root cause**:
+  1. `supabase/functions/send-reset-email/index.ts` called `adminClient.auth.admin.generateLink({ type, email })` without `options.redirectTo` and emailed GoTrue's raw `action_link`. Behind the self-hosted `/supabase` reverse-proxy prefix, GoTrue links pointing to `/auth/v1/verify` hit the SPA container instead of `/supabase/auth/v1/verify`, falling through to React Router's `<NotFound />` 404 route.
+  2. `src/pages/ResetPassword.tsx` only checked `window.location.hash.includes("type=recovery")` on mount, ignoring `?token_hash=...&type=recovery` query tokens and `supabase.auth.onAuthStateChange("PASSWORD_RECOVERY")` events.
+- **Guardrail**:
+  - `send-reset-email` now passes `options.redirectTo`, uses `pickInviteeName` for recipient greetings, classifies already-confirmed signups cleanly, and builds direct `/reset-password?token_hash=<hashed_token>&type=recovery` and `/auth/v1/verify?token_hash=<hashed_token>&type=signup` links via `supabase/functions/send-reset-email/link-utils.ts` (avoiding `/auth/v1/verify` prefix mismatches, broken `API_EXTERNAL_URL` hosts, and email-scanner token prefetch consumption).
+  - `ResetPassword.tsx` verifies `token_hash` via `supabase.auth.verifyOtp({ token_hash, type: "recovery" })` on submit and also listens for `PASSWORD_RECOVERY` auth events.
+  - `App.tsx` includes `/auth/v1/verify` (`AuthVerifyRedirect`) to verify direct signup `token_hash` links via `verifyOtp` and forward any already-sent legacy verification links to `${VITE_SUPABASE_URL}/auth/v1/verify`, `/forgot-password` -> `Auth` in forgot-password mode, and recovery-hash redirection to `/reset-password`.
+- **Regression tests**: `src/test/password-reset-flow.test.tsx`, `src/test/password-reset-live.test.ts`, `e2e/auth-recovery.spec.ts`.
+
+### 2026-11-29 — No `support@khadayataonline.com` in Email Templates or Site Metadata (Contact Us Form Only)
+- **Symptom**: Responsive transactional email templates (`password_reset`, `verification_rejected`, `contact_form_confirmation`), `send-email` `REPLY_TO`, and site metadata (`index.html`, `SEOMeta.tsx`, `public/llms.txt`) still displayed `support@khadayataonline.com` or direct email addresses instead of directing users to the `/contact` Contact Us form.
+- **Root cause**: `US-137` removed `support@` from public footer and legal pages, but transactional email templates and JSON-LD/LLM metadata were not covered by a regression assertion.
+- **Guardrail**: Never expose `support@khadayataonline.com` or `mailto:` links in email templates or public metadata; route all support/contact prompts to `https://khadayataonline.com/contact` (Contact Us form).
+- **Regression test**: `src/test/email-templates.test.ts` (`email templates and site metadata: Contact Us form only (no support email)`).

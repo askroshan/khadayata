@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Navigate, useSearchParams } from "react-router-dom";
+import { Navigate, useLocation, useSearchParams } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -23,10 +23,13 @@ const passwordSchema = z.string().min(6, "Password must be at least 6 characters
 
 export default function Auth() {
   const { user, loading, pendingAdminOtp, signUp, signIn, verifyAdminOtp, resendAdminOtp, cancelAdminOtp } = useAuth();
+  const location = useLocation();
   const [searchParams] = useSearchParams();
   const redirectTo = searchParams.get("redirect") ?? "/dashboard";
   const [isSignUp, setIsSignUp] = useState(false);
-  const [isForgotPassword, setIsForgotPassword] = useState(false);
+  const [isForgotPassword, setIsForgotPassword] = useState(
+    searchParams.get("mode") === "forgot" || location.pathname === "/forgot-password",
+  );
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [otpCode, setOtpCode] = useState("");
@@ -57,7 +60,11 @@ export default function Auth() {
             "Content-Type": "application/json",
             "Apikey": import.meta.env.VITE_SUPABASE_ANON_KEY
           },
-          body: JSON.stringify({ email, type: "recovery" }),
+          body: JSON.stringify({
+            email,
+            type: "recovery",
+            redirect_origin: window.location.origin,
+          }),
         }
       );
       if (!res.ok) {

@@ -28,6 +28,8 @@ const ROUTES: Array<{
 }> = [
   { path: "/", component: "Index", category: "public" },
   { path: "/auth", component: "Auth", category: "public" },
+  { path: "/forgot-password", component: "Auth", category: "public" },
+  { path: "/auth/v1/verify", component: "AuthVerifyRedirect", category: "public" },
   { path: "/onboarding", component: "Onboarding", category: "signed-in" },
   { path: "/dashboard", component: "Dashboard", category: "signed-in" },
   { path: "/reset-password", component: "ResetPassword", category: "public" },

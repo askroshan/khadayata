@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -25,21 +25,33 @@ const STRENGTH_LABELS = ["", "Weak", "Fair", "Good", "Strong"];
 const STRENGTH_COLORS = ["", "bg-destructive", "bg-amber-400", "bg-yellow-500", "bg-success"];
 
 export default function ResetPassword() {
+  const [searchParams] = useSearchParams();
+  const tokenHash = searchParams.get("token_hash")?.trim() || "";
+  const queryType = searchParams.get("type");
+  const hasQueryRecoveryToken = Boolean(tokenHash && queryType === "recovery");
+
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [isRecovery, setIsRecovery] = useState(false);
+  const [isRecovery, setIsRecovery] = useState(hasQueryRecoveryToken);
   const { toast } = useToast();
   const navigate = useNavigate();
 
   useEffect(() => {
-    const hash = window.location.hash;
-    if (hash.includes("type=recovery")) {
+    if (hasQueryRecoveryToken || window.location.hash.includes("type=recovery")) {
       setIsRecovery(true);
     }
-  }, []);
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
+      if (event === "PASSWORD_RECOVERY") {
+        setIsRecovery(true);
+      }
+    });
+
+    return () => subscription.unsubscribe();
+  }, [hasQueryRecoveryToken]);
 
   const strength = getStrength(password);
   const allRulesPassed = strength === RULES.length;
@@ -57,6 +69,21 @@ export default function ResetPassword() {
       return;
     }
     setLoading(true);
+    if (hasQueryRecoveryToken) {
+      const { error: verifyError } = await supabase.auth.verifyOtp({
+        token_hash: tokenHash,
+        type: "recovery",
+      });
+      if (verifyError) {
+        setLoading(false);
+        toast({
+          title: "Reset link expired or invalid",
+          description: verifyError.message || "Please request a new password reset link.",
+          variant: "destructive",
+        });
+        return;
+      }
+    }
     const { error } = await supabase.auth.updateUser({ password });
     setLoading(false);
     if (error) {
