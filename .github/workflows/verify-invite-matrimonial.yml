@@ -152,6 +152,43 @@ jobs:
             FROM tmp_relink tr
             WHERE mp.id = tr.profile_id;
 
+            -- Backfill NULL members.chapter_id from matrimonial_profiles.current_city + country (fallback to Global)
+            UPDATE public.members m
+            SET chapter_id = COALESCE(
+              (
+                SELECT c.id
+                FROM public.chapters c
+                WHERE (
+                  CASE
+                    WHEN lower(trim(split_part(coalesce(mp.current_city, ''), ',', 1))) = 'london'
+                      AND lower(trim(coalesce(mp.country, ''))) = 'canada'
+                    THEN lower(c.name) LIKE 'london-ontario%'
+                    WHEN lower(trim(split_part(coalesce(mp.current_city, ''), ',', 1))) = 'london'
+                      AND lower(trim(coalesce(mp.country, ''))) IN ('uk', 'united kingdom')
+                    THEN lower(c.name) LIKE 'london uk%'
+                    ELSE lower(c.name) LIKE (
+                      CASE lower(trim(split_part(coalesce(mp.current_city, ''), ',', 1)))
+                        WHEN 'baroda' THEN 'vadodara'
+                        WHEN 'mumba' THEN 'mumbai'
+                        WHEN 'san fransisco' THEN 'san francisco'
+                        WHEN 'new york usa' THEN 'new york'
+                        ELSE regexp_replace(lower(trim(split_part(coalesce(mp.current_city, ''), ',', 1))), '\\s*\\(.*\\)$', '')
+                      END || '%'
+                    )
+                  END
+                )
+                  AND lower(trim(coalesce(mp.current_city, ''))) <> ''
+                ORDER BY length(c.name) ASC
+                LIMIT 1
+              ),
+              (SELECT id FROM public.chapters WHERE name = 'Global' LIMIT 1)
+            )
+            FROM public.matrimonial_profiles mp
+            WHERE mp.member_id = m.id
+              AND mp.deleted_at IS NULL
+              AND mp.is_deleted = false
+              AND m.chapter_id IS NULL;
+
             -- Never delete rows automatically; unreferenced duplicate stubs remain untouched unless explicitly approved.
 
             SELECT count(*) AS relinked_to_canonical_member FROM tmp_relink;
@@ -161,6 +198,7 @@ jobs:
               count(*) AS total_matrimonial_profiles,
               count(*) FILTER (WHERE u.email IS NOT NULL) AS profiles_with_auth_email,
               count(*) FILTER (WHERE u.email IS NULL) AS profiles_still_missing_auth_email,
+              count(*) FILTER (WHERE m.chapter_id IS NULL) AS profiles_missing_chapter_id,
               count(*) FILTER (WHERE lower(trim(coalesce(m.first_name, ''))) IN ('', 'member', 'pending', 'verification') OR lower(trim(coalesce(m.last_name, ''))) IN ('', 'member', 'verification')) AS profiles_with_placeholder_name
             FROM public.matrimonial_profiles mp
             JOIN public.members m ON m.id = mp.member_id
