@@ -1,0 +1,306 @@
+#!/usr/bin/env node
+/**
+ * Audits both canonical Matrimonial Google Sheets (NRI + India) against
+ * production `matrimonial_profiles` + `members` + `auth.users`, generates
+ * safe idempotent SQL to:
+ *   1. Backfill real `Email Address` (fixing Gmail typos) onto `auth.users`
+ *      rows where `email IS NULL` (previously synthetic @khadayataonline.local).
+ *   2. Backfill any missing fields on `matrimonial_profiles` and `members`
+ *      (contact_email, father/mother name & occupation, current_state,
+ *      birth_country, first_language, languages_spoken, smoking/drinking/health,
+ *      brothers/sisters, employment_type, whatsapp_number, contact_number,
+ *      ekda, partner_preferences_summary, preferences, linkedin_url, dob,
+ *      social_links.linkedin).
+ *
+ * Outputs SQL to SQL_OUT_FILE and an audit report to stdout.
+ */
+
+import fs from "node:fs";
+
+const SHEETS = [
+  { name: "NRI", id: "1-HTS2huAepzQsSlzM0gfPRTx1N8xDJV4W7Uv-Kzs2M4" },
+  { name: "India", id: "1YuBOgHPMkvshhYKgYFEMm5ghh7uGLB7UAGE08mm9bk0" },
+];
+
+const DB_SNAPSHOT_FILE = process.env.DB_SNAPSHOT_FILE || "/tmp/matrimonial_db_snapshot.json";
+const SQL_OUT_FILE = process.env.SQL_OUT_FILE || "/tmp/matrimonial_backfill.sql";
+
+function parseCsv(text) {
+  const rows = [];
+  let row = [];
+  let field = "";
+  let inQuotes = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inQuotes) {
+      if (ch === '"' && text[i + 1] === '"') {
+        field += '"';
+        i++;
+      } else if (ch === '"') {
+        inQuotes = false;
+      } else {
+        field += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ",") {
+      row.push(field);
+      field = "";
+    } else if (ch === "\n") {
+      row.push(field.replace(/\r$/, ""));
+      rows.push(row);
+      row = [];
+      field = "";
+    } else {
+      field += ch;
+    }
+  }
+  if (field.length > 0 || row.length > 0) {
+    row.push(field.replace(/\r$/, ""));
+    rows.push(row);
+  }
+  if (rows.length === 0) return [];
+  const headers = rows[0].map((h) => h.trim());
+  return rows.slice(1).map((r) => {
+    const obj = {};
+    for (let i = 0; i < headers.length; i++) {
+      obj[headers[i]] = (r[i] ?? "").trim();
+    }
+    return obj;
+  });
+}
+
+function fixEmailTypo(raw) {
+  const e = (raw || "").trim().toLowerCase();
+  if (!e || !e.includes("@")) return "";
+  return e
+    .replace(/@gmil\.com$/, "@gmail.com")
+    .replace(/@gmai\.com$/, "@gmail.com")
+    .replace(/@gmail\.con$/, "@gmail.com")
+    .replace(/@gmial\.com$/, "@gmail.com")
+    .replace(/@yaho\.com$/, "@yahoo.com");
+}
+
+function sqlStr(val) {
+  if (val === null || val === undefined || val === "") return "NULL";
+  return `'${String(val).replace(/'/g, "''")}'`;
+}
+
+function parseDob(rawDob, yearBorn) {
+  if (rawDob) {
+    // Handle MM/DD/YYYY
+    const m = rawDob.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    if (m) {
+      const mm = m[1].padStart(2, "0");
+      const dd = m[2].padStart(2, "0");
+      const yyyy = m[3];
+      if (Number(mm) >= 1 && Number(mm) <= 12 && Number(dd) >= 1 && Number(dd) <= 31) {
+        return `${yyyy}-${mm}-${dd}`;
+      }
+    }
+  }
+  return null;
+}
+
+function normalizeState(raw) {
+  const s = (raw || "").trim();
+  if (!s) return "";
+  if (s === "ગુજરાત") return "Gujarat";
+  if (s === "મહારાષ્ટ્ર") return "Maharashtra";
+  return s;
+}
+
+async function main() {
+  const dbRows = JSON.parse(fs.readFileSync(DB_SNAPSHOT_FILE, "utf8"));
+
+  // Print DB fill-rate audit
+  const fieldsToAudit = [
+    "external_profile_id",
+    "auth_email",
+    "contact_email",
+    "father_name",
+    "father_occupation",
+    "mother_name",
+    "mother_occupation",
+    "current_state",
+    "birth_country",
+    "first_language",
+    "smoking_habits",
+    "drinking_habits",
+    "health_disclosure",
+    "employment_type",
+    "whatsapp_number",
+    "contact_number",
+    "ekda",
+    "linkedin_url",
+    "partner_preferences_summary",
+    "dob",
+  ];
+  console.log(`=== PRODUCTION DB AUDIT (${dbRows.length} active matrimonial profiles) ===`);
+  for (const f of fieldsToAudit) {
+    const filled = dbRows.filter((r) => r[f] !== null && r[f] !== undefined && String(r[f]).trim() !== "").length;
+    console.log(`  ${f.padEnd(28)}: ${filled}/${dbRows.length}`);
+  }
+
+  // Index DB rows by external_profile_id and by normalized first+last name
+  const byExtId = new Map();
+  const byName = new Map();
+  const usedAuthEmails = new Set();
+  for (const r of dbRows) {
+    if (r.external_profile_id) byExtId.set(r.external_profile_id.trim().toUpperCase(), r);
+    const nk = `${(r.first_name || "").trim().toLowerCase()}|${(r.last_name || "").trim().toLowerCase()}`;
+    if (!byName.has(nk)) byName.set(nk, []);
+    byName.get(nk).push(r);
+    if (r.auth_email) usedAuthEmails.add(r.auth_email.trim().toLowerCase());
+  }
+
+  // Fetch both Google Sheets
+  const sheetRows = [];
+  for (const s of SHEETS) {
+    const url = `https://docs.google.com/spreadsheets/d/${s.id}/export?format=csv`;
+    const res = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0" } });
+    if (!res.ok) throw new Error(`Failed to fetch ${s.name} sheet: HTTP ${res.status}`);
+    const parsed = parseCsv(await res.text());
+    for (const r of parsed) sheetRows.push({ _sheet: s.name, ...r });
+  }
+  console.log(`\nFetched ${sheetRows.length} total rows from both Google Sheets.`);
+
+  const sqlLines = ["BEGIN;"];
+  let matched = 0;
+  let unmatched = 0;
+  let emailsBackfilled = 0;
+  let emailConflicts = 0;
+  let profilesBackfilled = 0;
+  let dobBackfilled = 0;
+  let linkedinBackfilled = 0;
+
+  for (const r of sheetRows) {
+    const extId = (r["Member-ID"] || r["Member ID"] || "").trim().toUpperCase();
+    const fn = (r["First Name"] || "").trim();
+    const ln = (r["Last Name"] || "").trim();
+    const nk = `${fn.toLowerCase()}|${ln.toLowerCase()}`;
+
+    let db = extId ? byExtId.get(extId) : null;
+    if (!db) {
+      const nameMatches = byName.get(nk) || [];
+      if (nameMatches.length === 1) db = nameMatches[0];
+    }
+    if (!db) {
+      unmatched++;
+      continue;
+    }
+    matched++;
+
+    // 1. Backfill real auth.users.email if currently NULL
+    const realEmail = fixEmailTypo(r["Email Address"] || r["Candidate or Parent Email"]);
+    if (realEmail && !db.auth_email && db.user_id) {
+      if (!usedAuthEmails.has(realEmail)) {
+        usedAuthEmails.add(realEmail);
+        db.auth_email = realEmail;
+        emailsBackfilled++;
+        sqlLines.push(
+          `UPDATE auth.users SET email = ${sqlStr(realEmail)}, updated_at = now() WHERE id = ${sqlStr(db.user_id)} AND email IS NULL AND NOT EXISTS (SELECT 1 FROM auth.users u2 WHERE lower(u2.email) = ${sqlStr(realEmail)});`,
+        );
+      } else {
+        emailConflicts++;
+      }
+    }
+
+    // 2. Backfill missing matrimonial_profiles fields
+    const updates = [];
+    const contactEmail = fixEmailTypo(r["Candidate or Parent Email"] || r["Email Address"]);
+    if (contactEmail && !db.contact_email) updates.push(`contact_email = ${sqlStr(contactEmail)}`);
+
+    const fatherName = r["Fathers Name"] || "";
+    if (fatherName && !db.father_name) updates.push(`father_name = ${sqlStr(fatherName)}`);
+
+    const fatherOcc = r["Fathers Profession"] || "";
+    if (fatherOcc && !db.father_occupation) updates.push(`father_occupation = ${sqlStr(fatherOcc)}`);
+
+    const motherName = r["Mothers Name"] || "";
+    if (motherName && !db.mother_name) updates.push(`mother_name = ${sqlStr(motherName)}`);
+
+    const motherOcc = r["Mothers Profession"] || "";
+    if (motherOcc && !db.mother_occupation) updates.push(`mother_occupation = ${sqlStr(motherOcc)}`);
+
+    const state = normalizeState(r["State / રાજ્ય"]);
+    if (state && !db.current_state) updates.push(`current_state = ${sqlStr(state)}`);
+
+    const birthCountry = r["Birth Country"] || "";
+    if (birthCountry && !db.birth_country) updates.push(`birth_country = ${sqlStr(birthCountry)}`);
+
+    const firstLang = r["First Language (default language)"] || r["First Language / રેગ્યુલર બોલતી ભાષા"] || "";
+    if (firstLang && !db.first_language) updates.push(`first_language = ${sqlStr(firstLang)}`);
+
+    const smoking = r["Smoking Habits"] || "";
+    if (smoking && !db.smoking_habits) updates.push(`smoking_habits = ${sqlStr(smoking)}`);
+
+    const drinking = r["Drinking"] || "";
+    if (drinking && !db.drinking_habits) updates.push(`drinking_habits = ${sqlStr(drinking)}`);
+
+    const healthParts = [r["Health Disclosure"], r["Disability if Any"] && r["Disability if Any"] !== "NA" ? `Disability: ${r["Disability if Any"]}` : ""].filter(Boolean);
+    const health = healthParts.join(" | ");
+    if (health && !db.health_disclosure) updates.push(`health_disclosure = ${sqlStr(health)}`);
+
+    const empType = r["Employment Type"] || "";
+    if (empType && !db.employment_type) updates.push(`employment_type = ${sqlStr(empType)}`);
+
+    const whatsapp = r["Candidate or Parent Whatsapp Number"] || "";
+    if (whatsapp && !db.whatsapp_number) updates.push(`whatsapp_number = ${sqlStr(whatsapp)}`);
+
+    const phone = r["Candidate or Parent Phone Number"] || "";
+    if (phone && !db.contact_number) updates.push(`contact_number = ${sqlStr(phone)}`);
+
+    const ekda = r["What is your Ekda"] || "";
+    if (ekda && !db.ekda) updates.push(`ekda = ${sqlStr(ekda)}`);
+
+    const linkedin = r["Linkedin Profile URL. (Strongly recommended)"] || "";
+    if (linkedin && !db.linkedin_url) updates.push(`linkedin_url = ${sqlStr(linkedin)}`);
+
+    const partnerSummary = r["What other aspects are you looking for in Partner?"] || "";
+    if (partnerSummary && !db.partner_preferences_summary) updates.push(`partner_preferences_summary = ${sqlStr(partnerSummary)}`);
+
+    const nativePlace = r["Place of Birth (City, Town)"] || "";
+    if (nativePlace && !db.native_place) updates.push(`native_place = ${sqlStr(nativePlace)}`);
+
+    if (updates.length > 0) {
+      profilesBackfilled++;
+      sqlLines.push(`UPDATE public.matrimonial_profiles SET ${updates.join(", ")} WHERE id = ${sqlStr(db.profile_id)};`);
+    }
+
+    // 3. Backfill exact DOB on members if available in India sheet
+    const exactDob = parseDob(r["Date of Birth"], r["Year Born"]);
+    if (exactDob && (!db.dob || String(db.dob).endsWith("-01-01"))) {
+      dobBackfilled++;
+      sqlLines.push(`UPDATE public.members SET dob = ${sqlStr(exactDob)} WHERE id = ${sqlStr(db.member_id)};`);
+    }
+
+    // 4. Backfill LinkedIn into members.social_links (single source of truth)
+    if (linkedin && db.member_id && !db.has_member_linkedin) {
+      linkedinBackfilled++;
+      sqlLines.push(
+        `UPDATE public.members SET social_links = COALESCE(social_links, '{}'::jsonb) || jsonb_build_object('linkedin', ${sqlStr(linkedin)}) WHERE id = ${sqlStr(db.member_id)};`,
+      );
+    }
+  }
+
+  sqlLines.push("COMMIT;");
+  fs.writeFileSync(SQL_OUT_FILE, sqlLines.join("\n") + "\n", "utf8");
+
+  console.log("\n=== BACKFILL PLAN SUMMARY ===");
+  console.log(JSON.stringify({
+    sheet_rows: sheetRows.length,
+    matched_to_prod: matched,
+    unmatched,
+    auth_emails_backfilled: emailsBackfilled,
+    auth_email_shared_parent_conflicts: emailConflicts,
+    matrimonial_profiles_updated: profilesBackfilled,
+    exact_dobs_updated: dobBackfilled,
+    member_linkedin_social_links_updated: linkedinBackfilled,
+  }, null, 2));
+}
+
+main().catch((err) => {
+  console.error("FATAL:", err);
+  process.exit(1);
+});

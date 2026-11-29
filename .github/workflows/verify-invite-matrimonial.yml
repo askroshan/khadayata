@@ -33,7 +33,8 @@ jobs:
         run: |
           scp -i ~/.ssh/deploy_key -P "${{ secrets.VPS_SSH_PORT }}" \
             scripts/verify-and-invite-matrimonial.mjs \
-            "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}:/opt/khadayataonline/app/scripts/verify-and-invite-matrimonial.mjs"
+            scripts/audit-and-backfill-matrimonial-sheets.mjs \
+            "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}:/opt/khadayataonline/app/scripts/"
 
           ssh -i ~/.ssh/deploy_key -p "${{ secrets.VPS_SSH_PORT }}" "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}" \
             "DRY_RUN=$(printf '%q' "$DRY_RUN") \
@@ -59,26 +60,58 @@ jobs:
             exit 1
           fi
 
-          # 1. Fix common domain typos (@gmil.com, @gmai.com -> @gmail.com) if target email doesn't already exist
-          docker exec "${DB_CONTAINER}" psql -U postgres -d postgres -c "
-            UPDATE auth.users u
-            SET email = regexp_replace(u.email, '@(gmil|gmai)\\.com$', '@gmail.com', 'i'),
-                updated_at = now()
-            WHERE u.email ~* '@(gmil|gmai)\\.com$'
-              AND NOT EXISTS (
-                SELECT 1 FROM auth.users u2
-                WHERE lower(u2.email) = lower(regexp_replace(u.email, '@(gmil|gmai)\\.com$', '@gmail.com', 'i'))
-              );
-          "
+          # 1. Snapshot current production matrimonial_profiles + members + auth.users for audit & backfill
+          docker exec "${DB_CONTAINER}" psql -U postgres -d postgres -t -A -c "
+            SELECT COALESCE(json_agg(row_to_json(t)), '[]'::json)
+            FROM (
+              SELECT
+                mp.id AS profile_id,
+                mp.external_profile_id,
+                mp.contact_email,
+                mp.father_name,
+                mp.father_occupation,
+                mp.mother_name,
+                mp.mother_occupation,
+                mp.current_state,
+                mp.birth_country,
+                mp.first_language,
+                mp.smoking_habits,
+                mp.drinking_habits,
+                mp.health_disclosure,
+                mp.employment_type,
+                mp.whatsapp_number,
+                mp.contact_number,
+                mp.ekda,
+                mp.linkedin_url,
+                mp.partner_preferences_summary,
+                mp.native_place,
+                m.id AS member_id,
+                m.user_id,
+                m.first_name,
+                m.last_name,
+                m.dob,
+                (m.social_links->>'linkedin' IS NOT NULL AND m.social_links->>'linkedin' <> '') AS has_member_linkedin,
+                u.email AS auth_email
+              FROM public.matrimonial_profiles mp
+              JOIN public.members m ON m.id = mp.member_id
+              LEFT JOIN auth.users u ON u.id = m.user_id
+              WHERE mp.deleted_at IS NULL
+            ) t;
+          " > /tmp/matrimonial_db_snapshot.json
 
-          # 2. Clear synthetic *@khadayataonline.local placeholder emails so they are never emailed
-          docker exec "${DB_CONTAINER}" psql -U postgres -d postgres -c "
-            UPDATE auth.users
-            SET email = NULL,
-                updated_at = now()
-            WHERE email ~* '@khadayataonline\\.local$';
-          "
+          # 2. Audit both Google Sheets vs production DB and generate backfill SQL
+          docker run --rm --network host \
+            -e DB_SNAPSHOT_FILE="/tmp/matrimonial_db_snapshot.json" \
+            -e SQL_OUT_FILE="/tmp/matrimonial_backfill.sql" \
+            -v /opt/khadayataonline/app/scripts:/scripts:ro \
+            -v /tmp:/tmp \
+            node:20-alpine node /scripts/audit-and-backfill-matrimonial-sheets.mjs
 
+          # 3. Apply backfill SQL to production DB
+          docker exec -i "${DB_CONTAINER}" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < /tmp/matrimonial_backfill.sql
+          rm -f /tmp/matrimonial_db_snapshot.json /tmp/matrimonial_backfill.sql
+
+          # 4. Export updated candidates (skipping already signed in AND skipping emails already invited in previous run via invited_at check or all unactivated)
           docker exec "${DB_CONTAINER}" psql -U postgres -d postgres -t -A -c "
             SELECT COALESCE(json_agg(row_to_json(t)), '[]'::json)
             FROM (
