@@ -9,6 +9,7 @@ import {
   categorizeLatestMatrimonialProfiles,
   type HomeMatrimonialRow,
 } from "@/lib/matrimonial-blocks";
+import { isPlaceholderMemberName } from "@/lib/test-members";
 import { LatestMatrimonialBlocks } from "@/components/home/LatestMatrimonialBlocks";
 
 const mockRows: HomeMatrimonialRow[] = [
@@ -152,11 +153,91 @@ describe("matrimonial-blocks pure helpers", () => {
     expect(blocks.nriBoys.map((p) => p.id)).toEqual(["nri-boy-1"]);
     expect(blocks.nriGirls.map((p) => p.id)).toEqual(["nri-girl-1"]);
   });
+
+  it("identifies placeholder member names via isPlaceholderMemberName", () => {
+    expect(isPlaceholderMemberName({ first_name: "Member", last_name: "Member" })).toBe(true);
+    expect(isPlaceholderMemberName({ first_name: "Pending", last_name: "Verification" })).toBe(true);
+    expect(isPlaceholderMemberName({ first_name: "", last_name: "" })).toBe(true);
+    expect(isPlaceholderMemberName({ first_name: "member", last_name: "Shah" })).toBe(true);
+    expect(isPlaceholderMemberName({ first_name: "Aarav", last_name: "Shah" })).toBe(false);
+    expect(isPlaceholderMemberName({ first_name: "DHRUVIL", last_name: "JIGNESH SHAH" })).toBe(false);
+  });
+
+  it("excludes Member Member and Pending Verification stub rows from categorized blocks", () => {
+    const withStubs: HomeMatrimonialRow[] = [
+      {
+        id: "stub-in-girl",
+        created_at: "2026-11-29T12:00:00Z",
+        current_city: "Ahmedabad",
+        current_state: "Gujarat",
+        country: "India",
+        visa_type: null,
+        photos: null,
+        member: { first_name: "Member", last_name: "Member", gender: "Female", dob: "1999-08-29", photo_url: null },
+      },
+      {
+        id: "stub-nri-boy",
+        created_at: "2026-11-29T12:00:00Z",
+        current_city: "Herndon",
+        current_state: "VA",
+        country: "USA",
+        visa_type: "Citizen",
+        photos: null,
+        member: { first_name: "Pending", last_name: "Verification", gender: "Male", dob: "1995-01-01", photo_url: null },
+      },
+      ...mockRows,
+    ];
+    const blocks = categorizeLatestMatrimonialProfiles(withStubs, 4);
+    const allIds = [
+      ...blocks.indianBoys,
+      ...blocks.indianGirls,
+      ...blocks.nriBoys,
+      ...blocks.nriGirls,
+    ].map((b) => b.id);
+    expect(allIds).not.toContain("stub-in-girl");
+    expect(allIds).not.toContain("stub-nri-boy");
+    expect(blocks.indianGirls.map((p) => p.id)).toEqual(["in-girl-1"]);
+    expect(blocks.nriBoys.map((p) => p.id)).toEqual(["nri-boy-1"]);
+  });
 });
 
 describe("LatestMatrimonialBlocks component", () => {
   beforeEach(() => {
     mockQueryResult = { data: mockRows, error: null };
+  });
+
+  it("never renders Member Member in the DOM even when returned by Supabase", async () => {
+    mockQueryResult = {
+      data: [
+        {
+          id: "stub-leak",
+          created_at: "2026-11-29T12:00:00Z",
+          current_city: "Ahmedabad",
+          current_state: "Gujarat",
+          country: "India",
+          visa_type: null,
+          photos: null,
+          member: { first_name: "Member", last_name: "Member", gender: "Female", dob: "1999-08-29", photo_url: null },
+        },
+        ...mockRows,
+      ],
+      error: null,
+    };
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter>
+          <LatestMatrimonialBlocks />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Rohan Patel")).toBeInTheDocument();
+    });
+
+    expect(screen.queryByText(/Member\s+Member/i)).not.toBeInTheDocument();
   });
 
   it("renders all 4 blocks with name, age, current location, and NRI visa status", async () => {

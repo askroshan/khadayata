@@ -9,7 +9,7 @@ import {
 import { useTotalMemberCount, useTotalChapterCount, useTotalBusinessCount, useTotalCountryCount } from "@/hooks/useChapter";
 import { supabase } from "@/integrations/supabase/client";
 import { useQuery } from "@tanstack/react-query";
-import { E2E_MEMBER_FIRST_NAME } from "@/lib/test-members";
+import { E2E_MEMBER_FIRST_NAME, isPlaceholderMemberName } from "@/lib/test-members";
 import SEOMeta from "@/components/SEOMeta";
 import { LatestMatrimonialBlocks } from "@/components/home/LatestMatrimonialBlocks";
 
@@ -177,7 +177,7 @@ export default function Index() {
         .order("created_at", { ascending: false })
         .limit(5);
       if (error) throw error;
-      return data ?? [];
+      return (data ?? []).filter((m) => !isPlaceholderMemberName(m));
     },
     staleTime: 60_000,
   });

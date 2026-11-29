@@ -92,11 +92,16 @@ jobs:
                 mp.linkedin_url,
                 mp.partner_preferences_summary,
                 mp.native_place,
+                mp.current_city,
                 m.id AS member_id,
                 m.user_id,
                 m.first_name,
                 m.last_name,
+                m.gender,
                 m.dob,
+                m.onboarding_completed,
+                m.ekda AS member_ekda,
+                m.birth_place AS member_birth_place,
                 (m.social_links->>'linkedin' IS NOT NULL AND m.social_links->>'linkedin' <> '') AS has_member_linkedin,
                 u.email AS auth_email
               FROM public.matrimonial_profiles mp
@@ -113,6 +118,9 @@ jobs:
             -v /opt/khadayataonline/app/scripts:/scripts:ro \
             -v /tmp:/tmp \
             node:20-alpine node /scripts/audit-and-backfill-matrimonial-sheets.mjs
+
+          # 2b. Apply Google Sheets backfill SQL (real names, emails, profile fields, true join dates)
+          docker exec -i "${DB_CONTAINER}" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < /tmp/matrimonial_backfill.sql
 
           # 3. Single-source-of-truth reconciliation:
           #    Re-link matrimonial_profiles from duplicate NULL-email stub members to the canonical
@@ -140,39 +148,51 @@ jobs:
                   AND lower(u2.email) = regexp_replace(lower(trim(u.email)), '@(gmil|gmai|gmal)\\.com$|@gmail\\.con$', '@gmail.com', 'i')
               );
 
+            -- Ensure 1-to-1 canon_member_id (non-destructive DISTINCT ON)
             CREATE TEMP TABLE tmp_relink AS
-            SELECT DISTINCT ON (mp.id)
-              mp.id AS profile_id,
-              m_dup.id AS dup_member_id,
-              m_dup.user_id AS dup_user_id,
-              m_canon.id AS canon_member_id,
-              u_canon.id AS canon_user_id,
-              lower(trim(u_canon.email)) AS canon_email
-            FROM public.matrimonial_profiles mp
-            JOIN public.members m_dup ON m_dup.id = mp.member_id
-            LEFT JOIN auth.users u_dup ON u_dup.id = m_dup.user_id
-            JOIN auth.users u_canon
-              ON lower(trim(u_canon.email)) = lower(trim(mp.contact_email))
-             AND u_canon.id <> COALESCE(m_dup.user_id, '00000000-0000-0000-0000-000000000000'::uuid)
-            JOIN public.members m_canon ON m_canon.user_id = u_canon.id
-            WHERE mp.deleted_at IS NULL
-              AND (u_dup.email IS NULL OR u_dup.email LIKE '%,%')
-              AND mp.contact_email IS NOT NULL
-              AND NOT EXISTS (
-                SELECT 1 FROM public.matrimonial_profiles mp2
-                WHERE mp2.member_id = m_canon.id AND mp2.id <> mp.id
-              )
-            ORDER BY mp.id, m_canon.created_at ASC;
+            SELECT DISTINCT ON (canon_member_id) *
+            FROM (
+              SELECT DISTINCT ON (mp.id)
+                mp.id AS profile_id,
+                m_dup.id AS dup_member_id,
+                m_dup.user_id AS dup_user_id,
+                m_canon.id AS canon_member_id,
+                u_canon.id AS canon_user_id,
+                lower(trim(u_canon.email)) AS canon_email
+              FROM public.matrimonial_profiles mp
+              JOIN public.members m_dup ON m_dup.id = mp.member_id
+              LEFT JOIN auth.users u_dup ON u_dup.id = m_dup.user_id
+              JOIN auth.users u_canon
+                ON lower(trim(u_canon.email)) = lower(trim(mp.contact_email))
+               AND u_canon.id <> COALESCE(m_dup.user_id, '00000000-0000-0000-0000-000000000000'::uuid)
+              JOIN public.members m_canon ON m_canon.user_id = u_canon.id
+              WHERE mp.deleted_at IS NULL
+                AND (u_dup.email IS NULL OR u_dup.email LIKE '%,%')
+                AND mp.contact_email IS NOT NULL
+                AND NOT EXISTS (
+                  SELECT 1 FROM public.matrimonial_profiles mp2
+                  WHERE mp2.member_id = m_canon.id AND mp2.id <> mp.id
+                )
+              ORDER BY mp.id, m_canon.created_at ASC
+            ) sub
+            ORDER BY canon_member_id, profile_id ASC;
 
-            -- Ensure 1-to-1 canon_member_id (if two siblings share a parent email, relink only the first)
-            DELETE FROM tmp_relink a
-            USING tmp_relink b
-            WHERE a.canon_member_id = b.canon_member_id
-              AND a.profile_id > b.profile_id;
-
-            -- Preserve richer fields from m_dup onto m_canon
+            -- Preserve richer fields (including real names and chapter) from m_dup onto m_canon
             UPDATE public.members m_canon
-            SET photo_url = COALESCE(NULLIF(m_canon.photo_url, ''), m_dup.photo_url),
+            SET first_name = CASE
+                  WHEN lower(trim(coalesce(m_canon.first_name, ''))) IN ('', 'member', 'pending', 'verification')
+                    AND lower(trim(coalesce(m_dup.first_name, ''))) NOT IN ('', 'member', 'pending', 'verification')
+                  THEN m_dup.first_name
+                  ELSE m_canon.first_name
+                END,
+                last_name = CASE
+                  WHEN lower(trim(coalesce(m_canon.last_name, ''))) IN ('', 'member', 'pending', 'verification')
+                    AND lower(trim(coalesce(m_dup.last_name, ''))) NOT IN ('', 'member', 'pending', 'verification')
+                  THEN m_dup.last_name
+                  ELSE m_canon.last_name
+                END,
+                chapter_id = COALESCE(m_canon.chapter_id, m_dup.chapter_id),
+                photo_url = COALESCE(NULLIF(m_canon.photo_url, ''), m_dup.photo_url),
                 dob = COALESCE(m_canon.dob, m_dup.dob),
                 gender = COALESCE(NULLIF(m_canon.gender, ''), m_dup.gender),
                 social_links = COALESCE(m_dup.social_links, '{}'::jsonb) || COALESCE(m_canon.social_links, '{}'::jsonb)
@@ -187,20 +207,7 @@ jobs:
             FROM tmp_relink tr
             WHERE mp.id = tr.profile_id;
 
-            -- Clean up now-unreferenced duplicate stub members & NULL-email auth.users
-            DELETE FROM public.members m
-            USING tmp_relink tr
-            WHERE m.id = tr.dup_member_id
-              AND m.id <> tr.canon_member_id
-              AND NOT EXISTS (SELECT 1 FROM public.matrimonial_profiles mp WHERE mp.member_id = m.id)
-              AND NOT EXISTS (SELECT 1 FROM public.role_assignments ra WHERE ra.member_id = m.id);
-
-            DELETE FROM auth.users u
-            USING tmp_relink tr
-            WHERE u.id = tr.dup_user_id
-              AND u.id <> tr.canon_user_id
-              AND (u.email IS NULL OR u.email LIKE '%,%')
-              AND NOT EXISTS (SELECT 1 FROM public.members m WHERE m.user_id = u.id);
+            -- Never delete rows automatically; unreferenced duplicate stubs remain untouched unless explicitly approved.
 
             SELECT count(*) AS relinked_to_canonical_member FROM tmp_relink;
 
@@ -208,7 +215,8 @@ jobs:
             SELECT
               count(*) AS total_matrimonial_profiles,
               count(*) FILTER (WHERE u.email IS NOT NULL) AS profiles_with_auth_email,
-              count(*) FILTER (WHERE u.email IS NULL) AS profiles_still_missing_auth_email
+              count(*) FILTER (WHERE u.email IS NULL) AS profiles_still_missing_auth_email,
+              count(*) FILTER (WHERE lower(trim(coalesce(m.first_name, ''))) IN ('', 'member', 'pending', 'verification') OR lower(trim(coalesce(m.last_name, ''))) IN ('', 'member', 'verification')) AS profiles_with_placeholder_name
             FROM public.matrimonial_profiles mp
             JOIN public.members m ON m.id = mp.member_id
             LEFT JOIN auth.users u ON u.id = m.user_id

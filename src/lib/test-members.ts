@@ -12,3 +12,26 @@ export function isE2ETestMember(member: {
 }): boolean {
   return (member.first_name ?? "").trim().toUpperCase() === E2E_MEMBER_FIRST_NAME;
 }
+
+const PLACEHOLDER_FIRST_NAMES = new Set(["member", "pending", "verification"]);
+const PLACEHOLDER_LAST_NAMES = new Set(["member", "verification"]);
+
+/**
+ * Returns true when a member row holds a stub/placeholder name (e.g. "Member Member",
+ * "Pending Verification", or blank) so public rosters and homepage cards never leak it.
+ */
+export function isPlaceholderMemberName(
+  member: {
+    first_name?: string | null;
+    last_name?: string | null;
+  } | null | undefined,
+): boolean {
+  if (!member) return true;
+  const fn = (member.first_name ?? "").trim().toLowerCase();
+  const ln = (member.last_name ?? "").trim().toLowerCase();
+  if (!fn || PLACEHOLDER_FIRST_NAMES.has(fn)) return true;
+  if (PLACEHOLDER_LAST_NAMES.has(ln) && (!fn || PLACEHOLDER_FIRST_NAMES.has(fn))) {
+    return true;
+  }
+  return false;
+}

@@ -88,3 +88,17 @@ user correction, or operational gotcha must append an entry here (see
 - **Root cause**: `US-137` removed `support@` from public footer and legal pages, but transactional email templates and JSON-LD/LLM metadata were not covered by a regression assertion.
 - **Guardrail**: Never expose `support@khadayataonline.com` or `mailto:` links in email templates or public metadata; route all support/contact prompts to `https://khadayataonline.com/contact` (Contact Us form).
 - **Regression test**: `src/test/email-templates.test.ts` (`email templates and site metadata: Contact Us form only (no support email)`).
+
+### 2026-11-29 — Homepage "Member Member" Profiles (Lossy Member Relink SQL + Dropped Backfill + Placeholder-Leakage Gate)
+- **Symptom**: Production homepage (`https://khadayataonline.com/`) "Latest Matrimonial Profiles" blocks showed multiple cards named `Member Member` (e.g., `F-n -DRI-001`, `M-93-JAY-001`, `M114`, `F49`; 144 of 278 active matrimonial profiles).
+- **Root cause**:
+  1. Earlier bulk invites (`supabase/functions/bulk-invite/index.ts`) created `members` rows with `first_name = 'Member'`, `last_name = 'Member'`, `onboarding_completed = false`, while Nov 25 sheet imports created separate `members` rows (`m_dup`) with real names linked to NULL/synthetic-email `auth.users`.
+  2. Commit `6aee773` (`.github/workflows/verify-invite-matrimonial.yml`) relinked `matrimonial_profiles.member_id` from `m_dup` to the email-owning `m_canon` row and deleted `m_dup`, copying `photo_url`, `dob`, `gender`, and `social_links` — **but omitted `first_name`, `last_name`, and `chapter_id`**, leaving `Member Member` on `m_canon` and deleting the real names.
+  3. Commit `6aee773` also dropped the `psql < /tmp/matrimonial_backfill.sql` execution step, so the Google Sheet backfill (including true join dates and field repairs) was never applied.
+  4. Public UI (`src/lib/matrimonial-blocks.ts`, `src/pages/Index.tsx`, `src/pages/PublicMatrimonial.tsx`) rendered member names without filtering placeholder names, and `scripts/verify-nowsod.mjs` did not fail on leaked `"Member Member"` / `"Pending Verification"` text.
+- **Guardrail**:
+  - Whenever merging or relinking duplicate `members` rows, preserve non-placeholder `first_name`, `last_name`, and `chapter_id` before deleting duplicates and assert zero `profiles_with_placeholder_name` post-relink.
+  - `scripts/audit-and-backfill-matrimonial-sheets.mjs` repairs placeholder member names from canonical Google Sheets, and `.github/workflows/verify-invite-matrimonial.yml` executes `/tmp/matrimonial_backfill.sql` before cleanup.
+  - Filter `isPlaceholderMemberName` from `@/lib/test-members` on public homepage and matrimonial listings, and keep `scripts/verify-nowsod.mjs` asserting zero `"Member Member"` / `"Pending Verification"` text in rendered DOM.
+  - Never execute `DELETE FROM` against any database table without explicit user permission (non-negotiable); removed all `DELETE FROM` statements from `.github/workflows/verify-invite-matrimonial.yml`.
+- **Regression tests**: `src/test/home-matrimonial-blocks.test.tsx`, `src/test/matrimonial-backfill-integrity.test.ts`, `scripts/verify-nowsod.mjs`.

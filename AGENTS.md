@@ -70,6 +70,7 @@ regular member (plus unverified members).
 - Every table: RLS enabled, four separate policies (SELECT/INSERT/UPDATE/DELETE),
   scoped `TO authenticated` unless genuinely public.
 - Never DROP/DELETE columns, rename tables, or change column types destructively.
+- **Never delete database records without explicit user permission (non-negotiable).** Never execute `DELETE FROM`, `TRUNCATE`, or destructive `DROP` against any database table (production or local) in migrations, workflows, or scripts without first asking the user and receiving explicit approval. Prefer non-destructive updates or soft-delete columns (`deleted_at` / `is_deleted`).
 - `has_role(uuid, text)` is the canonical role check. New SECURITY DEFINER
   functions must: set `search_path`, include an internal authorization check,
   and REVOKE EXECUTE from PUBLIC/anon (Postgres grants EXECUTE to PUBLIC by

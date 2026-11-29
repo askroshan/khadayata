@@ -1,4 +1,5 @@
 import { computeAge } from "@/components/matrimonial/constants";
+import { isE2ETestMember, isPlaceholderMemberName } from "@/lib/test-members";
 
 export interface HomeMatrimonialRow {
   id: string;
@@ -81,6 +82,7 @@ export function categorizeLatestMatrimonialProfiles(
   const seenIds = new Set<string>();
   for (const row of sorted) {
     if (!row.member || seenIds.has(row.id)) continue;
+    if (isPlaceholderMemberName(row.member) || isE2ETestMember(row.member)) continue;
     seenIds.add(row.id);
     const gender = (row.member.gender ?? "").trim().toLowerCase();
     if (gender !== "male" && gender !== "female") continue;

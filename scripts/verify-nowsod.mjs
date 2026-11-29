@@ -12,6 +12,7 @@ import path from "node:path";
 const BASE_URL = process.env.VERIFY_BASE_URL || "http://127.0.0.1:8080";
 const ROUTES = (process.env.VERIFY_ROUTES || "/,/matrimonial").split(",").map((r) => r.trim()).filter(Boolean);
 const OUT_DIR = path.resolve(".tmp/nowsod");
+const FORBIDDEN_PLACEHOLDERS = [/\bMember\s+Member\b/i, /\bPending\s+Verification\b/i];
 fs.mkdirSync(OUT_DIR, { recursive: true });
 
 let failed = false;
@@ -30,7 +31,13 @@ try {
 
     const url = `${BASE_URL}${route}`;
     await page.goto(url, { waitUntil: "networkidle", timeout: 20000 });
-    const bodyLen = await page.evaluate(() => document.body.innerText.trim().length);
+    const bodyText = await page.evaluate(() => document.body.innerText.trim());
+    const bodyLen = bodyText.length;
+    for (const pattern of FORBIDDEN_PLACEHOLDERS) {
+      if (pattern.test(bodyText)) {
+        errors.push(`placeholder_leak: matched ${pattern} on ${route}`);
+      }
+    }
     const slug = route === "/" ? "home" : route.replace(/[^a-z0-9]+/gi, "_").replace(/^_|_$/g, "");
     const shotPath = path.join(OUT_DIR, `${slug}.png`);
     await page.screenshot({ path: shotPath, fullPage: false });

@@ -110,6 +110,14 @@ function normalizeState(raw) {
   return s;
 }
 
+function isPlaceholderName(firstName, lastName) {
+  const fn = (firstName || "").trim().toLowerCase();
+  const ln = (lastName || "").trim().toLowerCase();
+  if (!fn || fn === "member" || fn === "pending" || fn === "verification") return true;
+  if (ln === "member" || ln === "verification") return true;
+  return false;
+}
+
 async function main() {
   const dbRows = JSON.parse(fs.readFileSync(DB_SNAPSHOT_FILE, "utf8"));
 
@@ -142,12 +150,22 @@ async function main() {
     console.log(`  ${f.padEnd(28)}: ${filled}/${dbRows.length}`);
   }
 
-  // Index DB rows by external_profile_id and by normalized first+last name
+  // Index DB rows by external_profile_id, normalized email(s), and normalized first+last name
   const byExtId = new Map();
+  const byEmail = new Map();
   const byName = new Map();
   const usedAuthEmails = new Set();
+  const addEmailIdx = (rawEmail, row) => {
+    const cleaned = fixEmailTypo((rawEmail || "").split(/[;,]/)[0]);
+    if (!cleaned) return;
+    if (!byEmail.has(cleaned)) byEmail.set(cleaned, []);
+    const list = byEmail.get(cleaned);
+    if (!list.includes(row)) list.push(row);
+  };
   for (const r of dbRows) {
     if (r.external_profile_id) byExtId.set(r.external_profile_id.trim().toUpperCase(), r);
+    addEmailIdx(r.auth_email, r);
+    addEmailIdx(r.contact_email, r);
     const nk = `${(r.first_name || "").trim().toLowerCase()}|${(r.last_name || "").trim().toLowerCase()}`;
     if (!byName.has(nk)) byName.set(nk, []);
     byName.get(nk).push(r);
@@ -168,11 +186,37 @@ async function main() {
   const sqlLines = ["BEGIN;"];
   let matched = 0;
   let unmatched = 0;
+  const unmatchedSample = [];
   let emailsBackfilled = 0;
   let emailConflicts = 0;
   let profilesBackfilled = 0;
+  let namesRepaired = 0;
+  let onboardingRestored = 0;
+  let memberFieldsRestored = 0;
   let dobBackfilled = 0;
   let linkedinBackfilled = 0;
+
+  const disambiguateByAttrs = (candidates, sheetRow) => {
+    if (!candidates || candidates.length === 0) return null;
+    if (candidates.length === 1) return candidates[0];
+    const sGender = (sheetRow["Gender"] || "").trim().toLowerCase();
+    const sYear = (sheetRow["Year Born"] || "").trim();
+    const sCity = (sheetRow["Present City"] || "").trim().toLowerCase();
+    let pool = candidates;
+    if (sGender) {
+      const gFiltered = pool.filter((c) => (c.gender || "").trim().toLowerCase() === sGender);
+      if (gFiltered.length > 0) pool = gFiltered;
+    }
+    if (pool.length > 1 && sYear) {
+      const yFiltered = pool.filter((c) => c.dob && String(c.dob).startsWith(sYear));
+      if (yFiltered.length > 0) pool = yFiltered;
+    }
+    if (pool.length > 1 && sCity) {
+      const cFiltered = pool.filter((c) => (c.current_city || "").trim().toLowerCase() === sCity);
+      if (cFiltered.length > 0) pool = cFiltered;
+    }
+    return pool.length === 1 ? pool[0] : null;
+  };
 
   for (const r of sheetRows) {
     const extId = (r["Member-ID"] || r["Member ID"] || "").trim().toUpperCase();
@@ -182,11 +226,26 @@ async function main() {
 
     let db = extId ? byExtId.get(extId) : null;
     if (!db) {
+      const emailCandidates = [];
+      for (const rawCandidateEmail of [r["Email Address"], r["Candidate or Parent Email"]]) {
+        const cleaned = fixEmailTypo((rawCandidateEmail || "").split(/[;,]/)[0]);
+        if (cleaned && byEmail.has(cleaned)) {
+          for (const c of byEmail.get(cleaned)) {
+            if (!emailCandidates.includes(c)) emailCandidates.push(c);
+          }
+        }
+      }
+      db = disambiguateByAttrs(emailCandidates, r);
+    }
+    if (!db) {
       const nameMatches = byName.get(nk) || [];
       if (nameMatches.length === 1) db = nameMatches[0];
     }
     if (!db) {
       unmatched++;
+      if (unmatchedSample.length < 10) {
+        unmatchedSample.push({ sheet: r._sheet, extId, name: `${fn} ${ln}`.trim() });
+      }
       continue;
     }
     matched++;
@@ -277,14 +336,42 @@ async function main() {
       sqlLines.push(`UPDATE public.matrimonial_profiles SET ${updates.join(", ")} WHERE id = ${sqlStr(db.profile_id)};`);
     }
 
-    // 3. Backfill exact DOB on members if available in India sheet
+    // 3. Repair placeholder member names (e.g. "Member Member" / "Pending Verification") from Google Sheets
+    if (fn && db.member_id && isPlaceholderName(db.first_name, db.last_name)) {
+      namesRepaired++;
+      sqlLines.push(
+        `UPDATE public.members SET first_name = ${sqlStr(fn)}, last_name = ${sqlStr(ln || db.last_name || "Member")} WHERE id = ${sqlStr(db.member_id)} AND (lower(trim(coalesce(first_name, ''))) IN ('', 'member', 'pending', 'verification') OR lower(trim(coalesce(last_name, ''))) IN ('', 'member', 'verification'));`,
+      );
+    }
+
+    // 3b. Restore onboarding_completed and missing member ekda / birth_place on canonical member rows
+    if (db.member_id && !db.onboarding_completed) {
+      onboardingRestored++;
+      sqlLines.push(
+        `UPDATE public.members SET onboarding_completed = true WHERE id = ${sqlStr(db.member_id)} AND onboarding_completed = false;`,
+      );
+    }
+    if (db.member_id && ekda && !db.member_ekda) {
+      memberFieldsRestored++;
+      sqlLines.push(
+        `UPDATE public.members SET ekda = ${sqlStr(ekda)} WHERE id = ${sqlStr(db.member_id)} AND (ekda IS NULL OR ekda = '');`,
+      );
+    }
+    if (db.member_id && nativePlace && !db.member_birth_place) {
+      memberFieldsRestored++;
+      sqlLines.push(
+        `UPDATE public.members SET birth_place = ${sqlStr(nativePlace)} WHERE id = ${sqlStr(db.member_id)} AND (birth_place IS NULL OR birth_place = '');`,
+      );
+    }
+
+    // 4. Backfill exact DOB on members if available in India sheet
     const exactDob = parseDob(r["Date of Birth"], r["Year Born"]);
     if (exactDob && (!db.dob || String(db.dob).endsWith("-01-01"))) {
       dobBackfilled++;
       sqlLines.push(`UPDATE public.members SET dob = ${sqlStr(exactDob)} WHERE id = ${sqlStr(db.member_id)};`);
     }
 
-    // 4. Backfill LinkedIn into members.social_links (single source of truth)
+    // 5. Backfill LinkedIn into members.social_links (single source of truth)
     if (linkedin && db.member_id && !db.has_member_linkedin) {
       linkedinBackfilled++;
       sqlLines.push(
@@ -301,9 +388,13 @@ async function main() {
     sheet_rows: sheetRows.length,
     matched_to_prod: matched,
     unmatched,
+    unmatched_sample: unmatchedSample,
     auth_emails_backfilled: emailsBackfilled,
     auth_email_shared_parent_conflicts: emailConflicts,
     matrimonial_profiles_updated: profilesBackfilled,
+    member_names_repaired: namesRepaired,
+    onboarding_completed_restored: onboardingRestored,
+    member_fields_restored: memberFieldsRestored,
     exact_dobs_updated: dobBackfilled,
     member_linkedin_social_links_updated: linkedinBackfilled,
   }, null, 2));

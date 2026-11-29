@@ -12,8 +12,11 @@ description: Non-negotiable product, engineering, testing, and continuous-learni
 
 ## Implementation Rules
 - **No fake/test data in production migrations.**
+- **Never delete any database record without explicit user permission (non-negotiable)**: always confirm with the user before running or shipping any `DELETE FROM` / `TRUNCATE` / destructive `DROP` against a database table.
 - **Supabase functions**: always destructure `{ data, error }` from `supabase.functions.invoke(...)`.
 - **Photos/media**: reuse `AvatarUpload` and render `photo_url` with initials fallback.
+- **No placeholder-name leakage**: filter `isPlaceholderMemberName` (`@/lib/test-members`) on public rosters/cards, and keep `scripts/verify-nowsod.mjs` asserting zero `"Member Member"` / `"Pending Verification"` text.
+- **Member merge/relink SQL**: preserve non-placeholder `first_name`, `last_name`, and `chapter_id` before deleting duplicate rows, execute generated backfill SQL before deleting temp files, and assert zero placeholder names post-relink.
 - **No emojis** in UI copy or agent responses.
 
 ## Before Finishing (Non-Negotiable)

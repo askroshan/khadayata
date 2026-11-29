@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Heart, Search, MapPin, GraduationCap, Lock, ArrowRight, User, Users, Star } from "lucide-react";
 import LoginGate from "@/components/LoginGate";
+import { isE2ETestMember, isPlaceholderMemberName } from "@/lib/test-members";
 
 const LOGO = "/Screenshot_2026-03-16_at_9.18.14_AM.png";
 
@@ -52,6 +53,7 @@ export default function PublicMatrimonial() {
 
   const filtered = profiles.filter(p => {
     const member = p.member as { first_name: string | null; last_name: string | null; dob: string | null; gender: string | null; photo_url: string | null; chapters: { name: string } | null } | null;
+    if (isPlaceholderMemberName(member) || (member && isE2ETestMember(member))) return false;
     const name = `${member?.first_name ?? ""} ${member?.last_name ?? ""}`.toLowerCase();
     const matchesSearch = !search ||
       name.includes(search.toLowerCase()) ||
