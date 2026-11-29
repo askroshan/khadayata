@@ -1,0 +1,62 @@
+name: Verify & Invite Matrimonial Profiles
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Verify emails only without sending invites (true = dry run, false = send invites)"
+        required: true
+        default: "true"
+        type: choice
+        options:
+          - "true"
+          - "false"
+
+jobs:
+  verify-and-invite:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure SSH
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -p "${{ secrets.VPS_SSH_PORT }}" -H "${{ secrets.VPS_HOST }}" >> ~/.ssh/known_hosts
+
+      - name: Run matrimonial email verification & invite script on VPS
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          scp -i ~/.ssh/deploy_key -P "${{ secrets.VPS_SSH_PORT }}" \
+            scripts/verify-and-invite-matrimonial.mjs \
+            "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}:/opt/khadayataonline/app/scripts/verify-and-invite-matrimonial.mjs"
+
+          ssh -i ~/.ssh/deploy_key -p "${{ secrets.VPS_SSH_PORT }}" "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}" \
+            "DRY_RUN=$(printf '%q' "$DRY_RUN") \
+             VITE_SUPABASE_URL=$(printf '%q' "$VITE_SUPABASE_URL") \
+             VITE_SUPABASE_PUBLISHABLE_KEY=$(printf '%q' "$VITE_SUPABASE_PUBLISHABLE_KEY") \
+             bash -s" <<'EOF'
+          set -euo pipefail
+          FN_CONTAINER=$(docker ps --format '{{.Names}}' | grep -E 'edge[-_]?functions|supabase.*functions' | head -n 1 || true)
+          if [ -z "${FN_CONTAINER}" ]; then
+            echo "ERROR: Could not find self-hosted Supabase functions container" >&2
+            exit 1
+          fi
+          COMPOSE_DIR=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' "${FN_CONTAINER}")
+          SERVICE_ROLE_KEY=$(grep '^SERVICE_ROLE_KEY=' "${COMPOSE_DIR}/.env" | head -n 1 | cut -d= -f2-)
+          if [ -z "${SERVICE_ROLE_KEY}" ]; then
+            echo "ERROR: Could not read SERVICE_ROLE_KEY from ${COMPOSE_DIR}/.env" >&2
+            exit 1
+          fi
+
+          SUPABASE_URL="${VITE_SUPABASE_URL}" \
+          SUPABASE_SERVICE_ROLE_KEY="${SERVICE_ROLE_KEY}" \
+          SUPABASE_ANON_KEY="${VITE_SUPABASE_PUBLISHABLE_KEY}" \
+          DRY_RUN="${DRY_RUN}" \
+          SITE_URL="https://khadayataonline.com" \
+          node /opt/khadayataonline/app/scripts/verify-and-invite-matrimonial.mjs
+          EOF
