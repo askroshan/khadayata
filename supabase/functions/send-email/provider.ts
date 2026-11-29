@@ -103,6 +103,14 @@ export interface EmailDeliveryResult {
 }
 
 const BASIC_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const SYNTHETIC_TLDS = [".local", ".invalid", ".test", ".example", ".localhost"];
+
+export function isSyntheticEmailDomain(email: string): boolean {
+  const domain = email.trim().toLowerCase().split("@")[1] ?? "";
+  if (!domain) return false;
+  if (domain === "localhost") return true;
+  return SYNTHETIC_TLDS.some((tld) => domain.endsWith(tld));
+}
 
 export function isDisposableEmailDomain(email: string): boolean {
   const domain = email.trim().toLowerCase().split("@")[1] ?? "";
@@ -223,6 +231,78 @@ async function checkAcumbamailReputation(
  * - Acumbamail not hard-bounced or spam-complained
  * - combined score >= `minConfidenceScore` (default 80)
  */
+async function hasDomainMxRecords(
+  domain: string,
+  fetchImpl: typeof fetch,
+  timeoutMs: number,
+): Promise<boolean> {
+  try {
+    const res = await fetchWithTimeout(
+      fetchImpl,
+      `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(domain)}&type=MX`,
+      { method: "GET", headers: { Accept: "application/dns-json" } },
+      Math.min(timeoutMs, 6000),
+    );
+    if (!res.ok) return false;
+    const data = (await parseResponseBody(res)) as { Status?: number; Answer?: unknown[] };
+    return data.Status === 0 && Array.isArray(data.Answer) && data.Answer.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+async function verifyViaAcumbamailAndMx(
+  normalized: string,
+  acumbamailToken: string,
+  existingAcumbaRep: { status: NonNullable<EmailVerificationResult["acumbamailStatus"]>; adjustment: number } | null,
+  minScore: number,
+  fetchImpl: typeof fetch,
+  timeoutMs: number,
+): Promise<EmailVerificationResult> {
+  const domain = normalized.split("@")[1] ?? "";
+  const [hasMx, acumbaRep] = await Promise.all([
+    hasDomainMxRecords(domain, fetchImpl, timeoutMs),
+    existingAcumbaRep
+      ? Promise.resolve(existingAcumbaRep)
+      : checkAcumbamailReputation(normalized, acumbamailToken, fetchImpl, Math.min(timeoutMs, 8000)),
+  ]);
+
+  if (!hasMx) {
+    return {
+      email: normalized,
+      allowed: false,
+      score: 0,
+      acumbamailStatus: acumbaRep.status,
+      acumbamailAdjustment: acumbaRep.adjustment,
+      risk: "high",
+      result: "undeliverable",
+      reason: `Domain ${domain} has no valid MX records`,
+      provider: "combined",
+    };
+  }
+
+  const hardBlocked = acumbaRep.status === "hard_bounce" || acumbaRep.status === "complaint";
+  const combinedScore = hardBlocked ? 0 : Math.max(0, Math.min(100, 90 + acumbaRep.adjustment));
+  const allowed = !hardBlocked && combinedScore >= minScore;
+
+  return {
+    email: normalized,
+    allowed,
+    score: combinedScore,
+    acumbamailStatus: acumbaRep.status,
+    acumbamailAdjustment: acumbaRep.adjustment,
+    risk: allowed ? "low" : "high",
+    result: hardBlocked ? acumbaRep.status : allowed ? "safe" : "risky",
+    reason: allowed
+      ? `Verified via DNS MX + Acumbamail reputation (${acumbaRep.status})`
+      : hardBlocked
+        ? `Blocked by Acumbamail reputation (${acumbaRep.status})`
+        : `Rejected by Acumbamail fallback (score=${combinedScore}, acumba=${acumbaRep.status}, min=${minScore})`,
+    isDisposable: false,
+    provider: "combined",
+  };
+}
+
 export async function verifyEmailDeliverability(
   email: string,
   options: Pick<
@@ -258,23 +338,38 @@ export async function verifyEmailDeliverability(
     };
   }
 
+  if (isSyntheticEmailDomain(normalized)) {
+    return {
+      email: normalized,
+      allowed: false,
+      score: 0,
+      risk: "high",
+      result: "invalid",
+      reason: "Synthetic or non-routable email domains are not allowed",
+      provider: "syntax",
+    };
+  }
+
   const emailitKey = (options.emailitApiKey ?? "").trim();
   const acumbamailToken = (options.acumbamailAuthToken ?? "").trim();
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const timeoutMs = options.timeoutMs ?? 15000;
+  const mode = options.verificationMode ?? "fast";
+
   if (!emailitKey) {
+    if (acumbamailToken) {
+      return verifyViaAcumbamailAndMx(normalized, acumbamailToken, null, minScore, fetchImpl, timeoutMs);
+    }
     return {
       email: normalized,
       allowed: false,
       score: 0,
       risk: "high",
       result: "unverified",
-      reason: "Email verification unavailable (missing EMAILIT_API_KEY)",
+      reason: "Email verification unavailable (missing EMAILIT_API_KEY and ACUMBAMAIL_AUTH_TOKEN)",
       provider: "combined",
     };
   }
-
-  const fetchImpl = options.fetchImpl ?? fetch;
-  const timeoutMs = options.timeoutMs ?? 15000;
-  const mode = options.verificationMode ?? "fast";
 
   try {
     const [emailitRes, acumbaRep] = await Promise.all([
@@ -298,6 +393,9 @@ export async function verifyEmailDeliverability(
 
     const data = (await parseResponseBody(emailitRes)) as Record<string, unknown>;
     if (!emailitRes.ok) {
+      if (acumbamailToken && (emailitRes.status === 403 || emailitRes.status >= 500)) {
+        return verifyViaAcumbamailAndMx(normalized, acumbamailToken, acumbaRep, minScore, fetchImpl, timeoutMs);
+      }
       return {
         email: normalized,
         allowed: false,

@@ -59,6 +59,26 @@ jobs:
             exit 1
           fi
 
+          # 1. Fix common domain typos (@gmil.com, @gmai.com -> @gmail.com) if target email doesn't already exist
+          docker exec "${DB_CONTAINER}" psql -U postgres -d postgres -c "
+            UPDATE auth.users u
+            SET email = regexp_replace(u.email, '@(gmil|gmai)\\.com$', '@gmail.com', 'i'),
+                updated_at = now()
+            WHERE u.email ~* '@(gmil|gmai)\\.com$'
+              AND NOT EXISTS (
+                SELECT 1 FROM auth.users u2
+                WHERE lower(u2.email) = lower(regexp_replace(u.email, '@(gmil|gmai)\\.com$', '@gmail.com', 'i'))
+              );
+          "
+
+          # 2. Clear synthetic *@khadayataonline.local placeholder emails so they are never emailed
+          docker exec "${DB_CONTAINER}" psql -U postgres -d postgres -c "
+            UPDATE auth.users
+            SET email = NULL,
+                updated_at = now()
+            WHERE email ~* '@khadayataonline\\.local$';
+          "
+
           docker exec "${DB_CONTAINER}" psql -U postgres -d postgres -t -A -c "
             SELECT COALESCE(json_agg(row_to_json(t)), '[]'::json)
             FROM (

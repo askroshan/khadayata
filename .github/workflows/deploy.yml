@@ -37,6 +37,7 @@ jobs:
           VITE_SENTRY_DSN: ${{ secrets.VITE_SENTRY_DSN }}
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           ACUMBAMAIL_AUTH_TOKEN: ${{ secrets.ACUMBAMAIL_AUTH_TOKEN }}
+          EMAILIT_API_KEY: ${{ secrets.EMAILIT_API_KEY }}
           VITE_SENTRY_RELEASE: ${{ github.sha }}
         run: |
           ssh -i ~/.ssh/deploy_key -p "${{ secrets.VPS_SSH_PORT }}" "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}" \
@@ -45,6 +46,7 @@ jobs:
              VITE_SENTRY_DSN=$(printf '%q' "$VITE_SENTRY_DSN") \
              SENTRY_AUTH_TOKEN=$(printf '%q' "$SENTRY_AUTH_TOKEN") \
              ACUMBAMAIL_AUTH_TOKEN=$(printf '%q' "$ACUMBAMAIL_AUTH_TOKEN") \
+             EMAILIT_API_KEY=$(printf '%q' "$EMAILIT_API_KEY") \
              VITE_SENTRY_RELEASE=$(printf '%q' "$VITE_SENTRY_RELEASE") \
              bash -s" <<'EOF'
           set -euo pipefail
@@ -93,7 +95,7 @@ jobs:
               echo "=== Recent supabase-edge-functions logs BEFORE recreate ==="
               docker logs --tail 40 "${FN_CONTAINER}" 2>&1 || true
               if [ -n "${COMPOSE_SVC}" ]; then
-                printf 'services:\n  %s:\n    environment:\n      - ACUMBAMAIL_AUTH_TOKEN=%s\n' "${COMPOSE_SVC}" "${ACUMBAMAIL_AUTH_TOKEN}" > "${COMPOSE_DIR}/docker-compose.override.yml"
+                printf 'services:\n  %s:\n    environment:\n      - ACUMBAMAIL_AUTH_TOKEN=%s\n      - EMAILIT_API_KEY=%s\n' "${COMPOSE_SVC}" "${ACUMBAMAIL_AUTH_TOKEN}" "${EMAILIT_API_KEY}" > "${COMPOSE_DIR}/docker-compose.override.yml"
                 (cd "${COMPOSE_DIR}" && docker compose -f docker-compose.yml -f docker-compose.override.yml up -d --force-recreate "${COMPOSE_SVC}")
               else
                 docker restart "${FN_CONTAINER}"
