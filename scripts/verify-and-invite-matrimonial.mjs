@@ -62,7 +62,7 @@ async function listAllAuthUsers() {
 }
 
 async function fetchMatrimonialMembers() {
-  const url = `${SUPABASE_URL}/rest/v1/matrimonial_profiles?select=id,member_id,deleted_at,members!inner(id,user_id,first_name,last_name,email,onboarding_completed)&deleted_at=is.null`;
+  const url = `${SUPABASE_URL}/rest/v1/matrimonial_profiles?select=id,member_id,deleted_at,members:members!matrimonial_profiles_member_id_fkey!inner(id,user_id,first_name,last_name,email,onboarding_completed)&deleted_at=is.null`;
   const { ok, status, data } = await fetchJson(url, { headers: restHeaders });
   if (!ok) {
     throw new Error(`Failed to fetch matrimonial_profiles (HTTP ${status}): ${JSON.stringify(data)}`);
