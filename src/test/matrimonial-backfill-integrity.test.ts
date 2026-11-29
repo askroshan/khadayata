@@ -32,11 +32,9 @@ describe("matrimonial backfill & relink workflow integrity", () => {
     expect(skillSrc).toMatch(/Never delete any database record without explicit user permission/i);
   });
 
-  it("executes the generated /tmp/matrimonial_backfill.sql before deleting it", () => {
-    const execIdx = workflowSrc.indexOf("psql -U postgres -d postgres -v ON_ERROR_STOP=1 < /tmp/matrimonial_backfill.sql");
-    const rmIdx = workflowSrc.indexOf("rm -f /tmp/matrimonial_db_snapshot.json /tmp/matrimonial_backfill.sql");
-    expect(execIdx).toBeGreaterThan(-1);
-    expect(rmIdx).toBeGreaterThan(execIdx);
+  it("retires Google Sheets dependency from the workflow (Postgres is the sole source of truth)", () => {
+    expect(workflowSrc).not.toContain("audit-and-backfill-matrimonial-sheets.mjs");
+    expect(workflowSrc).not.toContain("matrimonial_backfill.sql");
   });
 
   it("preserves non-placeholder first_name, last_name, and chapter_id when relinking m_dup onto m_canon", () => {

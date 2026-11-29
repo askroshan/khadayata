@@ -39,7 +39,6 @@ jobs:
         run: |
           scp -i ~/.ssh/deploy_key -P "${{ secrets.VPS_SSH_PORT }}" \
             scripts/verify-and-invite-matrimonial.mjs \
-            scripts/audit-and-backfill-matrimonial-sheets.mjs \
             "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}:/opt/khadayataonline/app/scripts/"
 
           ssh -i ~/.ssh/deploy_key -p "${{ secrets.VPS_SSH_PORT }}" "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}" \
@@ -67,66 +66,11 @@ jobs:
             exit 1
           fi
 
-          # 1. Snapshot current production matrimonial_profiles + members + auth.users for audit & backfill
-          docker exec "${DB_CONTAINER}" psql -U postgres -d postgres -t -A -c "
-            SELECT COALESCE(json_agg(row_to_json(t)), '[]'::json)
-            FROM (
-              SELECT
-                mp.id AS profile_id,
-                mp.external_profile_id,
-                mp.contact_email,
-                mp.father_name,
-                mp.father_occupation,
-                mp.mother_name,
-                mp.mother_occupation,
-                mp.current_state,
-                mp.birth_country,
-                mp.first_language,
-                mp.smoking_habits,
-                mp.drinking_habits,
-                mp.health_disclosure,
-                mp.employment_type,
-                mp.whatsapp_number,
-                mp.contact_number,
-                mp.ekda,
-                mp.linkedin_url,
-                mp.partner_preferences_summary,
-                mp.native_place,
-                mp.current_city,
-                mp.country,
-                m.id AS member_id,
-                m.user_id,
-                m.first_name,
-                m.last_name,
-                m.gender,
-                m.dob,
-                m.onboarding_completed,
-                m.ekda AS member_ekda,
-                m.birth_place AS member_birth_place,
-                (m.social_links->>'linkedin' IS NOT NULL AND m.social_links->>'linkedin' <> '') AS has_member_linkedin,
-                u.email AS auth_email
-              FROM public.matrimonial_profiles mp
-              JOIN public.members m ON m.id = mp.member_id
-              LEFT JOIN auth.users u ON u.id = m.user_id
-              WHERE mp.deleted_at IS NULL
-            ) t;
-          " > /tmp/matrimonial_db_snapshot.json
+          # Note: One-time Google Sheets backfill was completed and retired on 2026-11-29; Postgres is now the sole source of truth.
 
-          # 2. Audit both Google Sheets vs production DB and generate backfill SQL
-          docker run --rm --network host \
-            -e DB_SNAPSHOT_FILE="/tmp/matrimonial_db_snapshot.json" \
-            -e SQL_OUT_FILE="/tmp/matrimonial_backfill.sql" \
-            -v /opt/khadayataonline/app/scripts:/scripts:ro \
-            -v /tmp:/tmp \
-            node:20-alpine node /scripts/audit-and-backfill-matrimonial-sheets.mjs
-
-          # 2b. Apply Google Sheets backfill SQL (real names, emails, profile fields, true join dates)
-          docker exec -i "${DB_CONTAINER}" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < /tmp/matrimonial_backfill.sql
-
-          # 3. Single-source-of-truth reconciliation:
+          # 1. Single-source-of-truth reconciliation:
           #    Re-link matrimonial_profiles from duplicate NULL-email stub members to the canonical
-          #    member row that already owns the real auth.users.email, preserving richer member fields,
-          #    and clean up unreferenced duplicate stub members + NULL-email auth.users.
+          #    member row that already owns the real auth.users.email, preserving richer member fields.
           docker exec "${DB_CONTAINER}" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c "
             BEGIN;
 
@@ -225,9 +169,8 @@ jobs:
 
             COMMIT;
           "
-          rm -f /tmp/matrimonial_db_snapshot.json /tmp/matrimonial_backfill.sql || true
 
-          # 4. Export candidates (either ONLY_EMAILS if provided, or newly re-linked profiles)
+          # 2. Export candidates (either ONLY_EMAILS if provided, or newly re-linked profiles)
           if [ -n "${ONLY_EMAILS}" ]; then
             docker exec "${DB_CONTAINER}" psql -U postgres -d postgres -t -A -c "
               SELECT COALESCE(json_agg(row_to_json(t)), '[]'::json)

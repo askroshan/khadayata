@@ -98,7 +98,7 @@ user correction, or operational gotcha must append an entry here (see
   4. Public UI (`src/lib/matrimonial-blocks.ts`, `src/pages/Index.tsx`, `src/pages/PublicMatrimonial.tsx`) rendered member names without filtering placeholder names, and `scripts/verify-nowsod.mjs` did not fail on leaked `"Member Member"` / `"Pending Verification"` text.
 - **Guardrail**:
   - Whenever merging or relinking duplicate `members` rows, preserve non-placeholder `first_name`, `last_name`, and `chapter_id` before deleting duplicates and assert zero `profiles_with_placeholder_name` post-relink.
-  - `scripts/audit-and-backfill-matrimonial-sheets.mjs` repairs placeholder member names from canonical Google Sheets, and `.github/workflows/verify-invite-matrimonial.yml` executes `/tmp/matrimonial_backfill.sql` before cleanup.
+  - `scripts/audit-and-backfill-matrimonial-sheets.mjs` repaired all 144 placeholder member names from the canonical Google Sheets (yielding `profiles_with_placeholder_name = 0` in production Postgres), and Google Sheets was then retired from `.github/workflows/verify-invite-matrimonial.yml` so Postgres is the sole source of truth.
   - Filter `isPlaceholderMemberName` from `@/lib/test-members` on public homepage and matrimonial listings, and keep `scripts/verify-nowsod.mjs` asserting zero `"Member Member"` / `"Pending Verification"` text in rendered DOM.
   - Never execute `DELETE FROM` against any database table without explicit user permission (non-negotiable); removed all `DELETE FROM` statements from `.github/workflows/verify-invite-matrimonial.yml`.
 - **Regression tests**: `src/test/home-matrimonial-blocks.test.tsx`, `src/test/matrimonial-backfill-integrity.test.ts`, `scripts/verify-nowsod.mjs`.
