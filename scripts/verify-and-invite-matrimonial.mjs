@@ -74,15 +74,21 @@ async function fetchMatrimonialMembers() {
 }
 
 async function verifyEmailOnProd(email) {
-  const { ok, status, data } = await fetchJson(`${SUPABASE_URL}/functions/v1/verify-email`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      apikey: ANON_KEY,
-      Authorization: `Bearer ${ANON_KEY}`,
-    },
-    body: JSON.stringify({ email }),
-  });
+  let res;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    res = await fetchJson(`${SUPABASE_URL}/functions/v1/verify-email`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        apikey: ANON_KEY,
+        Authorization: `Bearer ${ANON_KEY}`,
+      },
+      body: JSON.stringify({ email }),
+    });
+    if (res.status !== 502 && res.status !== 503 && res.status !== 504) break;
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+  const { ok, status, data } = res;
   return {
     httpStatus: status,
     allowed: Boolean(data?.allowed && ok),

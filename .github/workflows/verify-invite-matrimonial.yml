@@ -107,11 +107,53 @@ jobs:
             -v /tmp:/tmp \
             node:20-alpine node /scripts/audit-and-backfill-matrimonial-sheets.mjs
 
-          # 3. Apply backfill SQL to production DB + backfill any remaining NULL auth.users.email from matrimonial_profiles.contact_email
+          # 3. Single-source-of-truth email reconciliation on production DB:
+          #    a) Where two emails exist (comma/semicolon separated), keep the first email only
+          #    b) Fix Gmail typos (@gmil.com, @gmai.com, @gmail.con -> @gmail.com)
+          #    c) Re-link or clean orphan duplicate auth.users rows so auth.users.email is populated for all profiles
           docker exec -i "${DB_CONTAINER}" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < /tmp/matrimonial_backfill.sql
           docker exec "${DB_CONTAINER}" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c "
+            -- (a) Keep first email only on matrimonial_profiles.contact_email & fix typos
+            UPDATE public.matrimonial_profiles
+            SET contact_email = regexp_replace(
+              lower(trim(split_part(split_part(contact_email, ',', 1), ';', 1))),
+              '@(gmil|gmai)\\.com$|@gmail\\.con$', '@gmail.com', 'i'
+            )
+            WHERE contact_email IS NOT NULL
+              AND (contact_email LIKE '%,%' OR contact_email LIKE '%;%' OR contact_email ~* '@(gmil|gmai)\\.com$|@gmail\\.con$');
+
+            -- (b) Keep first email only on auth.users.email & fix typos
             UPDATE auth.users u
-            SET email = regexp_replace(lower(trim(mp.contact_email)), '@(gmil|gmai)\\.com$|@gmail\\.con$', '@gmail.com', 'i'),
+            SET email = regexp_replace(
+              lower(trim(split_part(split_part(u.email, ',', 1), ';', 1))),
+              '@(gmil|gmai)\\.com$|@gmail\\.con$', '@gmail.com', 'i'
+            ),
+            updated_at = now()
+            WHERE u.email IS NOT NULL
+              AND (u.email LIKE '%,%' OR u.email LIKE '%;%' OR u.email ~* '@(gmil|gmai)\\.com$|@gmail\\.con$')
+              AND NOT EXISTS (
+                SELECT 1 FROM auth.users u2
+                WHERE u2.id <> u.id
+                  AND lower(u2.email) = regexp_replace(
+                    lower(trim(split_part(split_part(u.email, ',', 1), ';', 1))),
+                    '@(gmil|gmai)\\.com$|@gmail\\.con$', '@gmail.com', 'i'
+                  )
+              );
+
+            -- (c) Delete orphan auth.users (no linked member) that collide with a matrimonial contact_email
+            DELETE FROM auth.users u_orphan
+            WHERE NOT EXISTS (SELECT 1 FROM public.members m WHERE m.user_id = u_orphan.id)
+              AND lower(u_orphan.email) IN (
+                SELECT lower(trim(mp.contact_email))
+                FROM public.matrimonial_profiles mp
+                JOIN public.members m ON m.id = mp.member_id
+                JOIN auth.users u ON u.id = m.user_id
+                WHERE mp.deleted_at IS NULL AND u.email IS NULL AND mp.contact_email IS NOT NULL
+              );
+
+            -- (d) Backfill remaining NULL auth.users.email from matrimonial_profiles.contact_email (single source of truth)
+            UPDATE auth.users u
+            SET email = lower(trim(mp.contact_email)),
                 updated_at = now()
             FROM public.members m
             JOIN public.matrimonial_profiles mp ON mp.member_id = m.id
@@ -123,8 +165,19 @@ jobs:
               AND mp.contact_email !~* '@khadayataonline\\.local$'
               AND NOT EXISTS (
                 SELECT 1 FROM auth.users u2
-                WHERE lower(u2.email) = regexp_replace(lower(trim(mp.contact_email)), '@(gmil|gmai)\\.com$|@gmail\\.con$', '@gmail.com', 'i')
+                WHERE lower(u2.email) = lower(trim(mp.contact_email))
               );
+
+            -- (e) Report final single-source-of-truth coverage
+            SELECT
+              count(*) AS total_matrimonial_profiles,
+              count(*) FILTER (WHERE u.email IS NOT NULL) AS profiles_with_auth_email,
+              count(*) FILTER (WHERE u.email IS NULL) AS profiles_missing_auth_email,
+              count(*) FILTER (WHERE u.email IS NULL AND mp.contact_email IS NOT NULL) AS missing_due_to_shared_email_with_another_member
+            FROM public.matrimonial_profiles mp
+            JOIN public.members m ON m.id = mp.member_id
+            LEFT JOIN auth.users u ON u.id = m.user_id
+            WHERE mp.deleted_at IS NULL;
           "
           rm -f /tmp/matrimonial_db_snapshot.json /tmp/matrimonial_backfill.sql || true
 
