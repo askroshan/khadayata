@@ -111,7 +111,7 @@ export function LatestMatrimonialBlocks() {
           .eq("is_deleted", false)
           .or("country.ilike.india,country.ilike.in,country.is.null")
           .order("created_at", { ascending: false })
-          .limit(40),
+          .limit(200),
         supabase
           .from("matrimonial_profiles")
           .select(selectCols)
@@ -122,7 +122,7 @@ export function LatestMatrimonialBlocks() {
           .not("country", "ilike", "india")
           .not("country", "ilike", "in")
           .order("created_at", { ascending: false })
-          .limit(40),
+          .limit(200),
       ]);
       if (indiaRes.error) throw indiaRes.error;
       if (nriRes.error) throw nriRes.error;

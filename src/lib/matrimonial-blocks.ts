@@ -41,6 +41,19 @@ export function isIndiaMatrimonialProfile(profile: Pick<HomeMatrimonialRow, "cou
   return c === "india" || c === "in";
 }
 
+export function parseSheetTimestamp(raw: string | null | undefined): string | null {
+  const s = (raw ?? "").trim();
+  if (!s) return null;
+  const m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
+  if (m) {
+    const [, mo, d, y, hh = "0", mm = "0", ss = "0"] = m;
+    const dt = new Date(Date.UTC(Number(y), Number(mo) - 1, Number(d), Number(hh), Number(mm), Number(ss)));
+    return Number.isNaN(dt.getTime()) ? null : dt.toISOString();
+  }
+  const parsed = Date.parse(s);
+  return Number.isNaN(parsed) ? null : new Date(parsed).toISOString();
+}
+
 export function formatProfileLocation(
   profile: Pick<HomeMatrimonialRow, "current_city" | "current_state" | "country">,
 ): string {

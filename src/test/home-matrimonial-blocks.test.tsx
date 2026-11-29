@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   isIndiaMatrimonialProfile,
   formatProfileLocation,
+  parseSheetTimestamp,
   categorizeLatestMatrimonialProfiles,
   type HomeMatrimonialRow,
 } from "@/lib/matrimonial-blocks";
@@ -107,6 +108,41 @@ describe("matrimonial-blocks pure helpers", () => {
     expect(formatProfileLocation({ current_city: "Vadodara", current_state: "Gujarat", country: "India" })).toBe("Vadodara, Gujarat, India");
     expect(formatProfileLocation({ current_city: "Toronto", current_state: null, country: "Canada" })).toBe("Toronto, Canada");
     expect(formatProfileLocation({ current_city: null, current_state: null, country: null })).toBe("Location not specified");
+  });
+
+  it("parses Google Sheets M/D/YYYY H:MM:SS timestamps and ISO dates", () => {
+    expect(parseSheetTimestamp("1/22/2024 11:43:40")).toBe("2024-01-22T11:43:40.000Z");
+    expect(parseSheetTimestamp("11/11/2024 1:20:21")).toBe("2024-11-11T01:20:21.000Z");
+    expect(parseSheetTimestamp("2025-05-01T08:00:00Z")).toBe("2025-05-01T08:00:00.000Z");
+    expect(parseSheetTimestamp("")).toBeNull();
+    expect(parseSheetTimestamp("not-a-date")).toBeNull();
+  });
+
+  it("fills all 4 NRI boys even when many NRI girls have newer timestamps", () => {
+    const manyNriGirls: HomeMatrimonialRow[] = Array.from({ length: 10 }, (_, i) => ({
+      id: `nri-g-${i}`,
+      created_at: `2026-11-${String(20 - i).padStart(2, "0")}T10:00:00Z`,
+      current_city: "London",
+      current_state: null,
+      country: "UK",
+      visa_type: "Citizen",
+      photos: null,
+      member: { first_name: `Girl${i}`, last_name: "Shah", gender: "Female", dob: "1998-01-01", photo_url: null },
+    }));
+    const fourNriBoys: HomeMatrimonialRow[] = Array.from({ length: 4 }, (_, i) => ({
+      id: `nri-b-${i}`,
+      created_at: `2026-10-${String(10 + i).padStart(2, "0")}T10:00:00Z`,
+      current_city: "Dallas",
+      current_state: "Texas",
+      country: "USA",
+      visa_type: "Work Permit/H1",
+      photos: null,
+      member: { first_name: `Boy${i}`, last_name: "Patel", gender: "Male", dob: "1996-01-01", photo_url: null },
+    }));
+    const blocks = categorizeLatestMatrimonialProfiles([...manyNriGirls, ...fourNriBoys], 4);
+    expect(blocks.nriGirls).toHaveLength(4);
+    expect(blocks.nriBoys).toHaveLength(4);
+    expect(blocks.nriBoys.map((b) => b.id)).toEqual(["nri-b-3", "nri-b-2", "nri-b-1", "nri-b-0"]);
   });
 
   it("categorizes and sorts by join date (created_at DESC) into 4 blocks", () => {
