@@ -189,6 +189,22 @@ jobs:
               AND mp.is_deleted = false
               AND m.chapter_id IS NULL;
 
+            -- Soft-archive the 10 Nov-1 coverage-test seed rows (explicitly approved; no hard DELETE, members untouched)
+            UPDATE public.matrimonial_profiles
+            SET is_deleted = true,
+                deleted_at = now(),
+                updated_at = now()
+            WHERE external_profile_id IS NULL
+              AND is_deleted = false
+              AND about ~* '^(Female )?coverage seed';
+
+            -- Clear leftover coverage-seed bio text from real imported profiles
+            UPDATE public.matrimonial_profiles
+            SET about = NULL,
+                updated_at = now()
+            WHERE external_profile_id IS NOT NULL
+              AND about ~* '^(Female )?coverage seed';
+
             -- Never delete rows automatically; unreferenced duplicate stubs remain untouched unless explicitly approved.
 
             SELECT count(*) AS relinked_to_canonical_member FROM tmp_relink;
