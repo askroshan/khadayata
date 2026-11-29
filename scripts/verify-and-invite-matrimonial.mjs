@@ -62,7 +62,7 @@ async function listAllAuthUsers() {
 }
 
 async function fetchMatrimonialMembers() {
-  const url = `${SUPABASE_URL}/rest/v1/matrimonial_profiles?select=id,member_id,deleted_at,members:members!matrimonial_profiles_member_id_fkey!inner(id,user_id,first_name,last_name,email,onboarding_completed)&deleted_at=is.null`;
+  const url = `${SUPABASE_URL}/rest/v1/matrimonial_profiles?select=id,member_id,deleted_at,members:members!matrimonial_profiles_member_id_fkey!inner(id,user_id,first_name,last_name,onboarding_completed)&deleted_at=is.null`;
   const { ok, status, data } = await fetchJson(url, { headers: restHeaders });
   if (!ok) {
     throw new Error(`Failed to fetch matrimonial_profiles (HTTP ${status}): ${JSON.stringify(data)}`);
@@ -156,7 +156,8 @@ async function main() {
 
   for (const p of profiles) {
     const m = p.members;
-    const rawEmail = (m?.email || "").trim().toLowerCase();
+    const authUser = (m?.user_id && authById.get(m.user_id)) || null;
+    const rawEmail = (authUser?.email || "").trim().toLowerCase();
     if (!rawEmail) {
       skippedNoEmail.push({ profile_id: p.id, name: `${m?.first_name ?? ""} ${m?.last_name ?? ""}`.trim() });
       continue;
@@ -164,7 +165,6 @@ async function main() {
     if (seenEmails.has(rawEmail)) continue;
     seenEmails.add(rawEmail);
 
-    const authUser = (m?.user_id && authById.get(m.user_id)) || authByEmail.get(rawEmail) || null;
     const hasSignedIn = Boolean(authUser?.last_sign_in_at);
     if (hasSignedIn) {
       skippedActive.push({ email: rawEmail, name: `${m?.first_name ?? ""} ${m?.last_name ?? ""}`.trim(), last_sign_in_at: authUser.last_sign_in_at });
