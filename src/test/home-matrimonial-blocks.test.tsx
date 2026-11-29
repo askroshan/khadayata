@@ -199,11 +199,87 @@ describe("matrimonial-blocks pure helpers", () => {
     expect(blocks.indianGirls.map((p) => p.id)).toEqual(["in-girl-1"]);
     expect(blocks.nriBoys.map((p) => p.id)).toEqual(["nri-boy-1"]);
   });
+
+  it("prioritizes profiles with photos over newer photo-less profiles and falls back only when needed", () => {
+    const rows: HomeMatrimonialRow[] = [
+      {
+        id: "in-girl-no-photo-newer",
+        created_at: "2026-11-28T10:00:00Z",
+        current_city: "Surat",
+        current_state: "Gujarat",
+        country: "India",
+        visa_type: null,
+        photos: null,
+        member: { first_name: "Mahima", last_name: "Parikh", gender: "Female", dob: "1998-01-01", photo_url: null },
+      },
+      {
+        id: "in-girl-with-photo-older",
+        created_at: "2026-11-10T10:00:00Z",
+        current_city: "Ahmedabad",
+        current_state: "Gujarat",
+        country: "India",
+        visa_type: null,
+        photos: ["https://cdn.example.com/diya.jpg"],
+        member: { first_name: "Diya", last_name: "Shah", gender: "Female", dob: "1998-07-22", photo_url: null },
+      },
+    ];
+    const limitOne = categorizeLatestMatrimonialProfiles(rows, 1);
+    expect(limitOne.indianGirls.map((p) => p.id)).toEqual(["in-girl-with-photo-older"]);
+
+    const limitTwo = categorizeLatestMatrimonialProfiles(rows, 2);
+    expect(limitTwo.indianGirls.map((p) => p.id)).toEqual([
+      "in-girl-with-photo-older",
+      "in-girl-no-photo-newer",
+    ]);
+  });
 });
 
 describe("LatestMatrimonialBlocks component", () => {
   beforeEach(() => {
     mockQueryResult = { data: mockRows, error: null };
+  });
+
+  it("renders photo-bearing profiles ahead of newer photo-less profiles in the DOM", async () => {
+    mockQueryResult = {
+      data: [
+        {
+          id: "in-girl-no-photo",
+          created_at: "2026-11-28T10:00:00Z",
+          current_city: "Mumbai",
+          current_state: "Maharashtra",
+          country: "India",
+          visa_type: null,
+          photos: null,
+          member: { first_name: "Khyati", last_name: "Gandhi", gender: "Female", dob: "1998-01-01", photo_url: null },
+        },
+        ...Array.from({ length: 4 }, (_, i) => ({
+          id: `in-girl-photo-${i}`,
+          created_at: `2026-10-${10 + i}T10:00:00Z`,
+          current_city: "Ahmedabad",
+          current_state: "Gujarat",
+          country: "India",
+          visa_type: null,
+          photos: [`https://cdn.example.com/girl-${i}.jpg`],
+          member: { first_name: `PhotoGirl${i}`, last_name: "Shah", gender: "Female", dob: "1999-01-01", photo_url: null },
+        })),
+      ],
+      error: null,
+    };
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter>
+          <LatestMatrimonialBlocks />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("PhotoGirl3 Shah")).toBeInTheDocument();
+    });
+    expect(screen.queryByText("Khyati Gandhi")).not.toBeInTheDocument();
+    expect(screen.getByAltText("PhotoGirl3 Shah")).toHaveAttribute("src", "https://cdn.example.com/girl-3.jpg");
   });
 
   it("never renders Member Member in the DOM even when returned by Supabase", async () => {

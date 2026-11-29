@@ -56,4 +56,13 @@ describe("matrimonial backfill & relink workflow integrity", () => {
     expect(nowsodSrc).toMatch(/Member\\s\+Member/);
     expect(nowsodSrc).toMatch(/Pending\\s\+Verification/);
   });
+
+  it("guards verify-nowsod.mjs against broken images (naturalWidth check)", () => {
+    expect(nowsodSrc).toContain("naturalWidth");
+    expect(nowsodSrc).toContain("broken_image");
+  });
+
+  it("preserves photo_url during relink merges in the maintenance workflow", () => {
+    expect(workflowSrc).toContain("COALESCE(NULLIF(m_canon.photo_url, ''), m_dup.photo_url)");
+  });
 });

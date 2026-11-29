@@ -38,6 +38,17 @@ try {
         errors.push(`placeholder_leak: matched ${pattern} on ${route}`);
       }
     }
+    const brokenImages = await page.evaluate(() => {
+      return Array.from(document.querySelectorAll("img"))
+        .filter((img) => {
+          const src = img.getAttribute("src");
+          return Boolean(src) && (!img.complete || img.naturalWidth === 0);
+        })
+        .map((img) => img.getAttribute("src"));
+    });
+    for (const src of brokenImages) {
+      errors.push(`broken_image: ${src} on ${route}`);
+    }
     const slug = route === "/" ? "home" : route.replace(/[^a-z0-9]+/gi, "_").replace(/^_|_$/g, "");
     const shotPath = path.join(OUT_DIR, `${slug}.png`);
     await page.screenshot({ path: shotPath, fullPage: false });

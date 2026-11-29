@@ -102,3 +102,12 @@ user correction, or operational gotcha must append an entry here (see
   - Filter `isPlaceholderMemberName` from `@/lib/test-members` on public homepage and matrimonial listings, and keep `scripts/verify-nowsod.mjs` asserting zero `"Member Member"` / `"Pending Verification"` text in rendered DOM.
   - Never execute `DELETE FROM` against any database table without explicit user permission (non-negotiable); removed all `DELETE FROM` statements from `.github/workflows/verify-invite-matrimonial.yml`.
 - **Regression tests**: `src/test/home-matrimonial-blocks.test.tsx`, `src/test/matrimonial-backfill-integrity.test.ts`, `scripts/verify-nowsod.mjs`.
+
+### 2026-11-29 — Homepage Matrimonial Images Prioritization & Broken-Image Gate
+- **Symptom**: After backfilling true Google Sheet join dates onto `matrimonial_profiles`, 7 of the 8 Indian homepage cards rendered initials instead of photos even though all 268 sheet-imported profiles have valid `HTTP 200` storage photos.
+- **Root cause**: 10 older `2026-11-01` India records with `photos = null` and `member.photo_url = null` sorted ahead of earlier sheet submissions (`2024`–`2026-10`) in `Latest Indian Boys` and `Latest Indian Girls`, and `verify-nowsod.mjs` did not check rendered `<img>` elements for broken loads.
+- **Guardrail**:
+  - `categorizeLatestMatrimonialProfiles` (`src/lib/matrimonial-blocks.ts`) runs a two-pass fill so photo-bearing profiles always populate the homepage showcase blocks ahead of photo-less profiles.
+  - `scripts/verify-nowsod.mjs` fails on any rendered `<img>` with `!img.complete || img.naturalWidth === 0` (`broken_image`).
+  - `verify-invite-matrimonial.yml` relink merges preserve `COALESCE(NULLIF(m_canon.photo_url, ''), m_dup.photo_url)`.
+- **Regression tests**: `src/test/home-matrimonial-blocks.test.tsx`, `src/test/matrimonial-backfill-integrity.test.ts`.

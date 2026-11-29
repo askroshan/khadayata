@@ -80,6 +80,12 @@ export function categorizeLatestMatrimonialProfiles(
   };
 
   const seenIds = new Set<string>();
+  const prepared: Array<{
+    isIndia: boolean;
+    gender: "male" | "female";
+    item: HomeMatrimonialCardItem;
+  }> = [];
+
   for (const row of sorted) {
     if (!row.member || seenIds.has(row.id)) continue;
     if (isPlaceholderMemberName(row.member) || isE2ETestMember(row.member)) continue;
@@ -94,25 +100,36 @@ export function categorizeLatestMatrimonialProfiles(
     const initials = `${firstName[0] ?? ""}${lastName[0] ?? ""}`.toUpperCase() || "M";
     const photoUrl = (row.photos && row.photos[0]) || row.member.photo_url || null;
 
-    const item: HomeMatrimonialCardItem = {
-      id: row.id,
-      name,
-      initials,
-      age: computeAge(row.member.dob),
-      location: formatProfileLocation(row),
-      visaStatus: isIndia ? null : (row.visa_type?.trim() || null),
-      photoUrl,
-      createdAt: row.created_at,
-    };
+    prepared.push({
+      isIndia,
+      gender,
+      item: {
+        id: row.id,
+        name,
+        initials,
+        age: computeAge(row.member.dob),
+        location: formatProfileLocation(row),
+        visaStatus: isIndia ? null : (row.visa_type?.trim() || null),
+        photoUrl,
+        createdAt: row.created_at,
+      },
+    });
+  }
 
-    if (isIndia && gender === "male" && result.indianBoys.length < limitPerBlock) {
-      result.indianBoys.push(item);
-    } else if (isIndia && gender === "female" && result.indianGirls.length < limitPerBlock) {
-      result.indianGirls.push(item);
-    } else if (!isIndia && gender === "male" && result.nriBoys.length < limitPerBlock) {
-      result.nriBoys.push(item);
-    } else if (!isIndia && gender === "female" && result.nriGirls.length < limitPerBlock) {
-      result.nriGirls.push(item);
+  // Pass 1: fill showcase blocks with profiles that have a photo; Pass 2: fallback only if < limitPerBlock
+  for (const requirePhoto of [true, false]) {
+    for (const entry of prepared) {
+      if (requirePhoto && !entry.item.photoUrl) continue;
+      if (!requirePhoto && entry.item.photoUrl) continue;
+      if (entry.isIndia && entry.gender === "male" && result.indianBoys.length < limitPerBlock) {
+        result.indianBoys.push(entry.item);
+      } else if (entry.isIndia && entry.gender === "female" && result.indianGirls.length < limitPerBlock) {
+        result.indianGirls.push(entry.item);
+      } else if (!entry.isIndia && entry.gender === "male" && result.nriBoys.length < limitPerBlock) {
+        result.nriBoys.push(entry.item);
+      } else if (!entry.isIndia && entry.gender === "female" && result.nriGirls.length < limitPerBlock) {
+        result.nriGirls.push(entry.item);
+      }
     }
   }
 
