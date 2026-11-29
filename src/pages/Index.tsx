@@ -11,6 +11,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useQuery } from "@tanstack/react-query";
 import { E2E_MEMBER_FIRST_NAME } from "@/lib/test-members";
 import SEOMeta from "@/components/SEOMeta";
+import { LatestMatrimonialBlocks } from "@/components/home/LatestMatrimonialBlocks";
 
 const LOGO = "/Screenshot_2026-03-16_at_9.18.14_AM.png";
 const HERO_IMG = "/hero-temple-community.webp";
@@ -653,6 +654,9 @@ export default function Index() {
           </Reveal>
         </div>
       </section>
+
+      {/* ─── LATEST MATRIMONIAL PROFILES (4 BLOCKS) ─── */}
+      <LatestMatrimonialBlocks />
 
       {/* ─── BUSINESS NETWORK ─── */}
       <section style={{ background: "#fff", padding: "80px 24px" }}>

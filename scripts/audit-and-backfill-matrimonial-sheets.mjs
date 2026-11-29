@@ -263,6 +263,15 @@ async function main() {
     const nativePlace = r["Place of Birth (City, Town)"] || "";
     if (nativePlace && !db.native_place) updates.push(`native_place = ${sqlStr(nativePlace)}`);
 
+    // Backfill true join date (created_at) from Google Sheet Timestamp
+    const tsRaw = (r["Timestamp"] || "").trim();
+    const tsMatch = tsRaw.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
+    if (tsMatch) {
+      const [, mo, d, y, hh = "0", mm = "0", ss = "0"] = tsMatch;
+      const isoTs = new Date(Date.UTC(Number(y), Number(mo) - 1, Number(d), Number(hh), Number(mm), Number(ss))).toISOString();
+      updates.push(`created_at = ${sqlStr(isoTs)}`);
+    }
+
     if (updates.length > 0) {
       profilesBackfilled++;
       sqlLines.push(`UPDATE public.matrimonial_profiles SET ${updates.join(", ")} WHERE id = ${sqlStr(db.profile_id)};`);
