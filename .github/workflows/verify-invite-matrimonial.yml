@@ -93,6 +93,7 @@ jobs:
                 mp.partner_preferences_summary,
                 mp.native_place,
                 mp.current_city,
+                mp.country,
                 m.id AS member_id,
                 m.user_id,
                 m.first_name,

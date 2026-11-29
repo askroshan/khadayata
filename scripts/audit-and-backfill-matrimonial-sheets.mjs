@@ -118,6 +118,11 @@ function isPlaceholderName(firstName, lastName) {
   return false;
 }
 
+function isIndiaCountry(country) {
+  const c = (country || "").trim().toLowerCase();
+  return !c || c === "india" || c === "in";
+}
+
 async function main() {
   const dbRows = JSON.parse(fs.readFileSync(DB_SNAPSHOT_FILE, "utf8"));
 
@@ -199,11 +204,14 @@ async function main() {
   const disambiguateByAttrs = (candidates, sheetRow) => {
     if (!candidates || candidates.length === 0) return null;
     if (candidates.length === 1) return candidates[0];
+    const sheetIsIndia = sheetRow._sheet === "India";
     const sGender = (sheetRow["Gender"] || "").trim().toLowerCase();
     const sYear = (sheetRow["Year Born"] || "").trim();
     const sCity = (sheetRow["Present City"] || "").trim().toLowerCase();
     let pool = candidates;
-    if (sGender) {
+    const regionFiltered = pool.filter((c) => isIndiaCountry(c.country) === sheetIsIndia);
+    if (regionFiltered.length > 0) pool = regionFiltered;
+    if (pool.length > 1 && sGender) {
       const gFiltered = pool.filter((c) => (c.gender || "").trim().toLowerCase() === sGender);
       if (gFiltered.length > 0) pool = gFiltered;
     }
@@ -219,26 +227,35 @@ async function main() {
   };
 
   for (const r of sheetRows) {
+    const sheetIsIndia = r._sheet === "India";
     const extId = (r["Member-ID"] || r["Member ID"] || "").trim().toUpperCase();
     const fn = (r["First Name"] || "").trim();
     const ln = (r["Last Name"] || "").trim();
     const nk = `${fn.toLowerCase()}|${ln.toLowerCase()}`;
 
-    let db = extId ? byExtId.get(extId) : null;
-    if (!db) {
-      const emailCandidates = [];
-      for (const rawCandidateEmail of [r["Email Address"], r["Candidate or Parent Email"]]) {
-        const cleaned = fixEmailTypo((rawCandidateEmail || "").split(/[;,]/)[0]);
-        if (cleaned && byEmail.has(cleaned)) {
-          for (const c of byEmail.get(cleaned)) {
-            if (!emailCandidates.includes(c)) emailCandidates.push(c);
-          }
+    // 1. Prefer email match first (with region/gender/year/city disambiguation)
+    const emailCandidates = [];
+    for (const rawCandidateEmail of [r["Email Address"], r["Candidate or Parent Email"]]) {
+      const cleaned = fixEmailTypo((rawCandidateEmail || "").split(/[;,]/)[0]);
+      if (cleaned && byEmail.has(cleaned)) {
+        for (const c of byEmail.get(cleaned)) {
+          if (!emailCandidates.includes(c)) emailCandidates.push(c);
         }
       }
-      db = disambiguateByAttrs(emailCandidates, r);
     }
+    let db = disambiguateByAttrs(emailCandidates, r);
+
+    // 2. Fallback to external_profile_id scoped to matching India vs NRI region
+    if (!db && extId) {
+      const extHit = byExtId.get(extId);
+      if (extHit && isIndiaCountry(extHit.country) === sheetIsIndia) {
+        db = extHit;
+      }
+    }
+
+    // 3. Fallback to unique name match within matching region
     if (!db) {
-      const nameMatches = byName.get(nk) || [];
+      const nameMatches = (byName.get(nk) || []).filter((c) => isIndiaCountry(c.country) === sheetIsIndia);
       if (nameMatches.length === 1) db = nameMatches[0];
     }
     if (!db) {
