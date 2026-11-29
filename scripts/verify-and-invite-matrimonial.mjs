@@ -13,11 +13,14 @@
  *   SITE_URL=https://khadayataonline.com
  */
 
+import fs from "node:fs";
+
 const SUPABASE_URL = (process.env.SUPABASE_URL || "").replace(/\/$/, "");
 const SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
 const ANON_KEY = process.env.SUPABASE_ANON_KEY || SERVICE_ROLE_KEY;
 const DRY_RUN = (process.env.DRY_RUN ?? "true").toLowerCase() !== "false";
 const SITE_URL = (process.env.SITE_URL || "https://khadayataonline.com").replace(/\/$/, "");
+const CANDIDATES_FILE = process.env.CANDIDATES_FILE || "";
 
 if (!SUPABASE_URL || !SERVICE_ROLE_KEY) {
   console.error("ERROR: SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required.");
@@ -137,16 +140,32 @@ async function sendInviteEmail({ email, firstName, actionLink }) {
 
 async function main() {
   console.log(`=== Matrimonial Email Verification & Invite (${DRY_RUN ? "DRY RUN" : "LIVE SEND"}) ===`);
-  const [profiles, authUsers] = await Promise.all([
-    fetchMatrimonialMembers(),
-    listAllAuthUsers(),
-  ]);
-
-  const authByEmail = new Map();
-  const authById = new Map();
-  for (const u of authUsers) {
-    if (u.email) authByEmail.set(u.email.trim().toLowerCase(), u);
-    if (u.id) authById.set(u.id, u);
+  let rows = [];
+  if (CANDIDATES_FILE) {
+    rows = JSON.parse(fs.readFileSync(CANDIDATES_FILE, "utf8"));
+  } else {
+    const [profiles, authUsers] = await Promise.all([
+      fetchMatrimonialMembers(),
+      listAllAuthUsers(),
+    ]);
+    const authById = new Map();
+    for (const u of authUsers) {
+      if (u.id) authById.set(u.id, u);
+    }
+    rows = profiles.map((p) => {
+      const m = p.members;
+      const authUser = (m?.user_id && authById.get(m.user_id)) || null;
+      return {
+        profile_id: p.id,
+        member_id: m?.id,
+        user_id: m?.user_id,
+        first_name: m?.first_name,
+        last_name: m?.last_name,
+        onboarding_completed: m?.onboarding_completed,
+        email: authUser?.email || "",
+        last_sign_in_at: authUser?.last_sign_in_at || null,
+      };
+    });
   }
 
   const seenEmails = new Set();
@@ -154,34 +173,31 @@ async function main() {
   const skippedNoEmail = [];
   const candidates = [];
 
-  for (const p of profiles) {
-    const m = p.members;
-    const authUser = (m?.user_id && authById.get(m.user_id)) || null;
-    const rawEmail = (authUser?.email || "").trim().toLowerCase();
+  for (const r of rows) {
+    const rawEmail = (r.email || "").trim().toLowerCase();
     if (!rawEmail) {
-      skippedNoEmail.push({ profile_id: p.id, name: `${m?.first_name ?? ""} ${m?.last_name ?? ""}`.trim() });
+      skippedNoEmail.push({ profile_id: r.profile_id, name: `${r.first_name ?? ""} ${r.last_name ?? ""}`.trim() });
       continue;
     }
     if (seenEmails.has(rawEmail)) continue;
     seenEmails.add(rawEmail);
 
-    const hasSignedIn = Boolean(authUser?.last_sign_in_at);
-    if (hasSignedIn) {
-      skippedActive.push({ email: rawEmail, name: `${m?.first_name ?? ""} ${m?.last_name ?? ""}`.trim(), last_sign_in_at: authUser.last_sign_in_at });
+    if (r.last_sign_in_at) {
+      skippedActive.push({ email: rawEmail, name: `${r.first_name ?? ""} ${r.last_name ?? ""}`.trim(), last_sign_in_at: r.last_sign_in_at });
       continue;
     }
 
     candidates.push({
-      profile_id: p.id,
-      member_id: m?.id,
+      profile_id: r.profile_id,
+      member_id: r.member_id,
       email: rawEmail,
-      first_name: (m?.first_name || "").trim(),
-      last_name: (m?.last_name || "").trim(),
-      hasAuthUser: Boolean(authUser),
+      first_name: (r.first_name || "").trim(),
+      last_name: (r.last_name || "").trim(),
+      hasAuthUser: Boolean(r.user_id),
     });
   }
 
-  console.log(`Total active matrimonial profiles: ${profiles.length}`);
+  console.log(`Total active matrimonial profiles: ${rows.length}`);
   console.log(`Skipped (no email): ${skippedNoEmail.length}`);
   console.log(`Skipped (already signed in): ${skippedActive.length}`);
   console.log(`Eligible unactivated emails to verify: ${candidates.length}`);
@@ -233,7 +249,7 @@ async function main() {
   console.log("\n=== SUMMARY ===");
   console.log(JSON.stringify({
     dry_run: DRY_RUN,
-    total_profiles: profiles.length,
+    total_profiles: rows.length,
     skipped_no_email: skippedNoEmail.length,
     skipped_already_signed_in: skippedActive.length,
     eligible_checked: candidates.length,

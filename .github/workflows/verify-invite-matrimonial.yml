@@ -53,12 +53,40 @@ jobs:
             exit 1
           fi
 
+          DB_CONTAINER=$(docker ps --format '{{.Names}}' | grep -E 'supabase[-_]?db' | head -n 1 || true)
+          if [ -z "${DB_CONTAINER}" ]; then
+            echo "ERROR: Could not find self-hosted Supabase db container" >&2
+            exit 1
+          fi
+
+          docker exec "${DB_CONTAINER}" psql -U postgres -d postgres -t -A -c "
+            SELECT COALESCE(json_agg(row_to_json(t)), '[]'::json)
+            FROM (
+              SELECT
+                mp.id AS profile_id,
+                m.id AS member_id,
+                m.user_id,
+                m.first_name,
+                m.last_name,
+                m.onboarding_completed,
+                u.email,
+                u.last_sign_in_at
+              FROM public.matrimonial_profiles mp
+              JOIN public.members m ON m.id = mp.member_id
+              LEFT JOIN auth.users u ON u.id = m.user_id
+              WHERE mp.deleted_at IS NULL
+            ) t;
+          " > /tmp/matrimonial_candidates.json
+
           docker run --rm --network host \
             -e SUPABASE_URL="${VITE_SUPABASE_URL}" \
             -e SUPABASE_SERVICE_ROLE_KEY="${SERVICE_ROLE_KEY}" \
             -e SUPABASE_ANON_KEY="${VITE_SUPABASE_PUBLISHABLE_KEY}" \
             -e DRY_RUN="${DRY_RUN}" \
             -e SITE_URL="https://khadayataonline.com" \
+            -e CANDIDATES_FILE="/tmp/matrimonial_candidates.json" \
             -v /opt/khadayataonline/app/scripts:/scripts:ro \
+            -v /tmp/matrimonial_candidates.json:/tmp/matrimonial_candidates.json:ro \
             node:20-alpine node /scripts/verify-and-invite-matrimonial.mjs
+          rm -f /tmp/matrimonial_candidates.json
           EOF
