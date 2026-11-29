@@ -78,23 +78,21 @@ let mockQueryResult: { data: HomeMatrimonialRow[] | null; error: Error | null } 
   error: null,
 };
 
-vi.mock("@/integrations/supabase/client", () => ({
-  supabase: {
-    from: () => ({
-      select: () => ({
-        eq: () => ({
-          eq: () => ({
-            eq: () => ({
-              order: () => ({
-                limit: () => Promise.resolve(mockQueryResult),
-              }),
-            }),
-          }),
-        }),
-      }),
-    }),
-  },
-}));
+vi.mock("@/integrations/supabase/client", () => {
+  const chain = {
+    select: () => chain,
+    eq: () => chain,
+    or: () => chain,
+    not: () => chain,
+    order: () => chain,
+    limit: () => Promise.resolve(mockQueryResult),
+  };
+  return {
+    supabase: {
+      from: () => chain,
+    },
+  };
+});
 
 describe("matrimonial-blocks pure helpers", () => {
   it("detects India vs NRI profiles", () => {

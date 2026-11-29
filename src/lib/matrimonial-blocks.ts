@@ -65,8 +65,10 @@ export function categorizeLatestMatrimonialProfiles(
     nriGirls: [],
   };
 
+  const seenIds = new Set<string>();
   for (const row of sorted) {
-    if (!row.member) continue;
+    if (!row.member || seenIds.has(row.id)) continue;
+    seenIds.add(row.id);
     const gender = (row.member.gender ?? "").trim().toLowerCase();
     if (gender !== "male" && gender !== "female") continue;
 

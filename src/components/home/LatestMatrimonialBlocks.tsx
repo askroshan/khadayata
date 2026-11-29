@@ -96,21 +96,37 @@ export function LatestMatrimonialBlocks() {
   const { data: rows = [] } = useQuery({
     queryKey: ["home-latest-matrimonial-blocks"],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("matrimonial_profiles")
-        .select(`
-          id, created_at, current_city, current_state, country, visa_type, photos,
-          member:members!matrimonial_profiles_member_id_fkey(
-            first_name, last_name, gender, dob, photo_url
-          )
-        `)
-        .eq("visibility", "members")
-        .eq("suspended", false)
-        .eq("is_deleted", false)
-        .order("created_at", { ascending: false })
-        .limit(80);
-      if (error) throw error;
-      return (data ?? []) as unknown as HomeMatrimonialRow[];
+      const selectCols = `
+        id, created_at, current_city, current_state, country, visa_type, photos,
+        member:members!matrimonial_profiles_member_id_fkey(
+          first_name, last_name, gender, dob, photo_url
+        )
+      `;
+      const [indiaRes, nriRes] = await Promise.all([
+        supabase
+          .from("matrimonial_profiles")
+          .select(selectCols)
+          .eq("visibility", "members")
+          .eq("suspended", false)
+          .eq("is_deleted", false)
+          .or("country.ilike.india,country.ilike.in,country.is.null")
+          .order("created_at", { ascending: false })
+          .limit(40),
+        supabase
+          .from("matrimonial_profiles")
+          .select(selectCols)
+          .eq("visibility", "members")
+          .eq("suspended", false)
+          .eq("is_deleted", false)
+          .not("country", "is", null)
+          .not("country", "ilike", "india")
+          .not("country", "ilike", "in")
+          .order("created_at", { ascending: false })
+          .limit(40),
+      ]);
+      if (indiaRes.error) throw indiaRes.error;
+      if (nriRes.error) throw nriRes.error;
+      return [...(indiaRes.data ?? []), ...(nriRes.data ?? [])] as unknown as HomeMatrimonialRow[];
     },
   });
 
