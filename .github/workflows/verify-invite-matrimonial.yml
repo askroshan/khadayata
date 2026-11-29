@@ -53,10 +53,12 @@ jobs:
             exit 1
           fi
 
-          SUPABASE_URL="${VITE_SUPABASE_URL}" \
-          SUPABASE_SERVICE_ROLE_KEY="${SERVICE_ROLE_KEY}" \
-          SUPABASE_ANON_KEY="${VITE_SUPABASE_PUBLISHABLE_KEY}" \
-          DRY_RUN="${DRY_RUN}" \
-          SITE_URL="https://khadayataonline.com" \
-          node /opt/khadayataonline/app/scripts/verify-and-invite-matrimonial.mjs
+          docker run --rm --network host \
+            -e SUPABASE_URL="${VITE_SUPABASE_URL}" \
+            -e SUPABASE_SERVICE_ROLE_KEY="${SERVICE_ROLE_KEY}" \
+            -e SUPABASE_ANON_KEY="${VITE_SUPABASE_PUBLISHABLE_KEY}" \
+            -e DRY_RUN="${DRY_RUN}" \
+            -e SITE_URL="https://khadayataonline.com" \
+            -v /opt/khadayataonline/app/scripts:/scripts:ro \
+            node:20-alpine node /scripts/verify-and-invite-matrimonial.mjs
           EOF
