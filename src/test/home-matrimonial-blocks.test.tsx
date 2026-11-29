@@ -1,0 +1,158 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  isIndiaMatrimonialProfile,
+  formatProfileLocation,
+  categorizeLatestMatrimonialProfiles,
+  type HomeMatrimonialRow,
+} from "@/lib/matrimonial-blocks";
+import { LatestMatrimonialBlocks } from "@/components/home/LatestMatrimonialBlocks";
+
+const mockRows: HomeMatrimonialRow[] = [
+  {
+    id: "in-boy-old",
+    created_at: "2026-01-10T10:00:00Z",
+    current_city: "Ahmedabad",
+    current_state: "Gujarat",
+    country: "India",
+    visa_type: null,
+    photos: null,
+    member: { first_name: "Aarav", last_name: "Shah", gender: "Male", dob: "1996-05-15", photo_url: null },
+  },
+  {
+    id: "in-boy-new",
+    created_at: "2026-11-20T10:00:00Z",
+    current_city: "Vadodara",
+    current_state: "Gujarat",
+    country: "India",
+    visa_type: null,
+    photos: ["https://cdn.example.com/rohan.webp"],
+    member: { first_name: "Rohan", last_name: "Patel", gender: "Male", dob: "1995-03-10", photo_url: null },
+  },
+  {
+    id: "in-girl-1",
+    created_at: "2026-11-18T10:00:00Z",
+    current_city: "Surat",
+    current_state: "Gujarat",
+    country: "IN",
+    visa_type: null,
+    photos: null,
+    member: { first_name: "Diya", last_name: "Shah", gender: "Female", dob: "1998-07-22", photo_url: null },
+  },
+  {
+    id: "nri-boy-1",
+    created_at: "2026-11-25T10:00:00Z",
+    current_city: "Milpitas",
+    current_state: "California",
+    country: "USA",
+    visa_type: "Work Permit/H1",
+    photos: null,
+    member: { first_name: "Meet", last_name: "Shah", gender: "Male", dob: "1997-01-12", photo_url: null },
+  },
+  {
+    id: "nri-girl-1",
+    created_at: "2026-11-22T10:00:00Z",
+    current_city: "Toronto",
+    current_state: "Ontario",
+    country: "Canada",
+    visa_type: "PR / Green Card",
+    photos: null,
+    member: { first_name: "Kavya", last_name: "Mehta", gender: "Female", dob: "1999-09-04", photo_url: null },
+  },
+  {
+    id: "orphan-no-member",
+    created_at: "2026-11-26T10:00:00Z",
+    current_city: "Mumbai",
+    current_state: null,
+    country: "India",
+    visa_type: null,
+    photos: null,
+    member: null,
+  },
+];
+
+let mockQueryResult: { data: HomeMatrimonialRow[] | null; error: Error | null } = {
+  data: mockRows,
+  error: null,
+};
+
+vi.mock("@/integrations/supabase/client", () => ({
+  supabase: {
+    from: () => ({
+      select: () => ({
+        eq: () => ({
+          eq: () => ({
+            eq: () => ({
+              order: () => ({
+                limit: () => Promise.resolve(mockQueryResult),
+              }),
+            }),
+          }),
+        }),
+      }),
+    }),
+  },
+}));
+
+describe("matrimonial-blocks pure helpers", () => {
+  it("detects India vs NRI profiles", () => {
+    expect(isIndiaMatrimonialProfile({ country: "India" })).toBe(true);
+    expect(isIndiaMatrimonialProfile({ country: "IN" })).toBe(true);
+    expect(isIndiaMatrimonialProfile({ country: "USA" })).toBe(false);
+    expect(isIndiaMatrimonialProfile({ country: "Canada" })).toBe(false);
+    expect(isIndiaMatrimonialProfile({ country: null })).toBe(true);
+  });
+
+  it("formats current location cleanly without empty segments", () => {
+    expect(formatProfileLocation({ current_city: "Vadodara", current_state: "Gujarat", country: "India" })).toBe("Vadodara, Gujarat, India");
+    expect(formatProfileLocation({ current_city: "Toronto", current_state: null, country: "Canada" })).toBe("Toronto, Canada");
+    expect(formatProfileLocation({ current_city: null, current_state: null, country: null })).toBe("Location not specified");
+  });
+
+  it("categorizes and sorts by join date (created_at DESC) into 4 blocks", () => {
+    const blocks = categorizeLatestMatrimonialProfiles(mockRows, 1);
+    expect(blocks.indianBoys.map((p) => p.id)).toEqual(["in-boy-new"]);
+    expect(blocks.indianGirls.map((p) => p.id)).toEqual(["in-girl-1"]);
+    expect(blocks.nriBoys.map((p) => p.id)).toEqual(["nri-boy-1"]);
+    expect(blocks.nriGirls.map((p) => p.id)).toEqual(["nri-girl-1"]);
+  });
+});
+
+describe("LatestMatrimonialBlocks component", () => {
+  beforeEach(() => {
+    mockQueryResult = { data: mockRows, error: null };
+  });
+
+  it("renders all 4 blocks with name, age, current location, and NRI visa status", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter>
+          <LatestMatrimonialBlocks />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Rohan Patel")).toBeInTheDocument();
+    });
+
+    expect(screen.getByText("Latest Indian Boys")).toBeInTheDocument();
+    expect(screen.getByText("Latest Indian Girls")).toBeInTheDocument();
+    expect(screen.getByText("Latest NRI Boys")).toBeInTheDocument();
+    expect(screen.getByText("Latest NRI Girls")).toBeInTheDocument();
+
+    // Locations & names
+    expect(screen.getByText("Vadodara, Gujarat, India")).toBeInTheDocument();
+    expect(screen.getByText("Diya Shah")).toBeInTheDocument();
+    expect(screen.getByText("Meet Shah")).toBeInTheDocument();
+    expect(screen.getByText("Milpitas, California, USA")).toBeInTheDocument();
+    expect(screen.getByText("Kavya Mehta")).toBeInTheDocument();
+
+    // Visa status shown for NRIs
+    expect(screen.getByText("Work Permit/H1")).toBeInTheDocument();
+    expect(screen.getByText("PR / Green Card")).toBeInTheDocument();
+  });
+});
