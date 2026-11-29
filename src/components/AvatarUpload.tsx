@@ -1,9 +1,10 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
-import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { Camera, Loader as Loader2 } from "lucide-react";
+import { validateAvatarFile } from "@/lib/avatar-crop";
+import { AvatarCropDialog } from "@/components/AvatarCropDialog";
 
 interface AvatarUploadProps {
   currentUrl?: string | null;
@@ -22,30 +23,44 @@ export function AvatarUpload({ currentUrl, onUploadComplete, size = "md", initia
   const { user } = useAuth();
   const { toast } = useToast();
   const [uploading, setUploading] = useState(false);
+  const [pendingSrc, setPendingSrc] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  useEffect(() => {
+    return () => {
+      if (pendingSrc) URL.revokeObjectURL(pendingSrc);
+    };
+  }, [pendingSrc]);
+
+  const closeCropper = () => {
+    if (pendingSrc) URL.revokeObjectURL(pendingSrc);
+    setPendingSrc(null);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  };
+
+  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file || !user) return;
 
-    // Validate file type and size
-    if (!file.type.startsWith("image/")) {
-      toast({ title: "Invalid file", description: "Please select an image file", variant: "destructive" });
-      return;
-    }
-    if (file.size > 5 * 1024 * 1024) {
-      toast({ title: "File too large", description: "Maximum size is 5MB", variant: "destructive" });
+    const check = validateAvatarFile(file);
+    if (!check.valid) {
+      toast({ title: check.title, description: check.description, variant: "destructive" });
+      if (fileInputRef.current) fileInputRef.current.value = "";
       return;
     }
 
+    const objectUrl = URL.createObjectURL(file);
+    setPendingSrc(objectUrl);
+  };
+
+  const handleCropConfirm = async (blob: Blob) => {
+    if (!user) return;
     setUploading(true);
     try {
-      const fileExt = file.name.split(".").pop();
-      const filePath = `${user.id}/avatar.${fileExt}`;
-
+      const filePath = `${user.id}/avatar.webp`;
       const { error: uploadError } = await supabase.storage
         .from("avatars")
-        .upload(filePath, file, { upsert: true });
+        .upload(filePath, blob, { upsert: true, contentType: "image/webp" });
 
       if (uploadError) throw uploadError;
 
@@ -53,10 +68,10 @@ export function AvatarUpload({ currentUrl, onUploadComplete, size = "md", initia
         .from("avatars")
         .getPublicUrl(filePath);
 
-      // Add cache-busting timestamp
       const urlWithTimestamp = `${publicUrl}?t=${Date.now()}`;
       onUploadComplete(urlWithTimestamp);
       toast({ title: "Photo uploaded!" });
+      closeCropper();
     } catch (err: unknown) {
       toast({ title: "Upload failed", description: (err as Error).message, variant: "destructive" });
     } finally {
@@ -78,7 +93,7 @@ export function AvatarUpload({ currentUrl, onUploadComplete, size = "md", initia
         <img
           src={currentUrl}
           alt="Avatar"
-          className={`${SIZES[size]} rounded-full object-cover border-4 border-background shadow-lg`}
+          className={`${SIZES[size]} rounded-full object-cover object-top border-4 border-background shadow-lg`}
         />
       ) : (
         <div className={`${SIZES[size]} rounded-full gradient-hero flex items-center justify-center text-primary-foreground font-bold border-4 border-background shadow-lg`}>
@@ -87,9 +102,10 @@ export function AvatarUpload({ currentUrl, onUploadComplete, size = "md", initia
       )}
       <button
         type="button"
+        aria-label="Upload profile photo"
         onClick={() => fileInputRef.current?.click()}
         disabled={uploading}
-        className="absolute inset-0 rounded-full bg-foreground/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center cursor-pointer"
+        className="absolute inset-0 rounded-full bg-foreground/50 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-opacity flex items-center justify-center cursor-pointer"
       >
         {uploading ? (
           <Loader2 className="w-6 h-6 text-primary-foreground animate-spin" />
@@ -97,6 +113,14 @@ export function AvatarUpload({ currentUrl, onUploadComplete, size = "md", initia
           <Camera className="w-6 h-6 text-primary-foreground" />
         )}
       </button>
+
+      <AvatarCropDialog
+        open={Boolean(pendingSrc)}
+        imageSrc={pendingSrc}
+        saving={uploading}
+        onConfirm={handleCropConfirm}
+        onCancel={closeCropper}
+      />
     </div>
   );
 }
