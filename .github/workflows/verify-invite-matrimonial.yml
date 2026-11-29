@@ -107,9 +107,26 @@ jobs:
             -v /tmp:/tmp \
             node:20-alpine node /scripts/audit-and-backfill-matrimonial-sheets.mjs
 
-          # 3. Apply backfill SQL to production DB
+          # 3. Apply backfill SQL to production DB + backfill any remaining NULL auth.users.email from matrimonial_profiles.contact_email
           docker exec -i "${DB_CONTAINER}" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < /tmp/matrimonial_backfill.sql
-          rm -f /tmp/matrimonial_db_snapshot.json /tmp/matrimonial_backfill.sql
+          docker exec "${DB_CONTAINER}" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c "
+            UPDATE auth.users u
+            SET email = regexp_replace(lower(trim(mp.contact_email)), '@(gmil|gmai)\\.com$|@gmail\\.con$', '@gmail.com', 'i'),
+                updated_at = now()
+            FROM public.members m
+            JOIN public.matrimonial_profiles mp ON mp.member_id = m.id
+            WHERE m.user_id = u.id
+              AND mp.deleted_at IS NULL
+              AND u.email IS NULL
+              AND mp.contact_email IS NOT NULL
+              AND mp.contact_email LIKE '%@%'
+              AND mp.contact_email !~* '@khadayataonline\\.local$'
+              AND NOT EXISTS (
+                SELECT 1 FROM auth.users u2
+                WHERE lower(u2.email) = regexp_replace(lower(trim(mp.contact_email)), '@(gmil|gmai)\\.com$|@gmail\\.con$', '@gmail.com', 'i')
+              );
+          "
+          rm -f /tmp/matrimonial_db_snapshot.json /tmp/matrimonial_backfill.sql || true
 
           # 4. Export updated candidates (skipping already signed in AND skipping emails already invited in previous run via invited_at check or all unactivated)
           docker exec "${DB_CONTAINER}" psql -U postgres -d postgres -t -A -c "
@@ -141,5 +158,5 @@ jobs:
             -v /opt/khadayataonline/app/scripts:/scripts:ro \
             -v /tmp/matrimonial_candidates.json:/tmp/matrimonial_candidates.json:ro \
             node:20-alpine node /scripts/verify-and-invite-matrimonial.mjs
-          rm -f /tmp/matrimonial_candidates.json
+          rm -f /tmp/matrimonial_candidates.json || true
           EOF
