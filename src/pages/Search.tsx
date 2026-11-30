@@ -278,7 +278,7 @@ export default function GlobalSearch() {
                 <Card className="shadow-card hover:shadow-elevated transition-all hover:-translate-y-0.5">
                   <CardContent className="p-4 flex items-center gap-3">
                     <div className="w-10 h-10 rounded-full bg-gradient-to-br from-primary to-primary/70 flex items-center justify-center text-primary-foreground text-xs font-bold shrink-0">
-                      {m.photo_url ? <img src={m.photo_url} alt="" className="w-10 h-10 rounded-full object-cover" /> : <Users className="w-4 h-4" />}
+                      {m.photo_url ? <img src={m.photo_url} alt="" className="w-10 h-10 rounded-full object-cover object-top" /> : <Users className="w-4 h-4" />}
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2">

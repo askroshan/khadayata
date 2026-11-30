@@ -454,7 +454,7 @@ export default function Index() {
                         onMouseLeave={e => { e.currentTarget.style.transform = "translateY(0)"; e.currentTarget.style.boxShadow = "none"; }}>
                         <div style={{ width: 64, height: 64, borderRadius: "50%", margin: "0 auto 14px", overflow: "hidden", background: "linear-gradient(135deg,#F39C12,#E91E63)", display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontSize: 22, fontWeight: 700, flexShrink: 0 }}>
                           {m.photo_url ? (
-                            <img src={m.photo_url} alt={`${m.first_name} ${m.last_name}`} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                            <img src={m.photo_url} alt={`${m.first_name} ${m.last_name}`} style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: "top" }} />
                           ) : (
                             <span>{(m.first_name ?? "")[0]}{(m.last_name ?? "")[0]}</span>
                           )}

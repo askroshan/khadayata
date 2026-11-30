@@ -13,10 +13,11 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
+import { AvatarUpload } from "@/components/AvatarUpload";
 import {
   ArrowLeft, Shield, MapPin, Briefcase, GraduationCap, Users, Heart,
   Phone, Mail, ExternalLink, Maximize2, X, Globe, Activity, Video,
-  MessageCircle, Clock, Send, Bookmark,
+  MessageCircle, Clock, Send, Bookmark, Trash2,
 } from "lucide-react";
 import {
   MatrimonialProfile, computeAge, cmToFeetInches,
@@ -25,6 +26,11 @@ import {
   resolveMemberPhotoUrl,
   collectMatrimonialGalleryPhotos,
 } from "@/lib/member-photo";
+import {
+  syncMemberPhotoEverywhere,
+  removeMemberMatrimonialGalleryPhoto,
+} from "@/lib/member-photo-sync";
+import { safeErrorMessage } from "@/lib/error-utils";
 
 const COUNTRY_DIAL_CODES: Record<string, string> = {
   usa: "1",
@@ -116,6 +122,7 @@ export default function MatrimonialProfileDetail() {
   const queryClient = useQueryClient();
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
   const [imgError, setImgError] = useState(false);
+  const [removingGalleryUrl, setRemovingGalleryUrl] = useState<string | null>(null);
   const [emailDialogOpen, setEmailDialogOpen] = useState(false);
   const [emailMessage, setEmailMessage] = useState("");
   const [sendingEmail, setSendingEmail] = useState(false);
@@ -195,8 +202,14 @@ export default function MatrimonialProfileDetail() {
   const heightDisplay = profile?.height_cm
     ? `${profile.height_cm} cm (${cmToFeetInches(profile.height_cm)})`
     : null;
-  const primaryPhoto = (!imgError && resolveMemberPhotoUrl(m?.photo_url, profile?.photos)) || null;
-  const allPhotos = collectMatrimonialGalleryPhotos(m?.photo_url, profile?.photos);
+  const isOwnProfile = Boolean(member?.id && profile?.member_id === member.id);
+  const effectiveMemberPhoto = isOwnProfile ? (member?.photo_url ?? m?.photo_url) : m?.photo_url;
+  const resolvedPrimaryPhoto = resolveMemberPhotoUrl(effectiveMemberPhoto, profile?.photos);
+  useEffect(() => {
+    setImgError(false);
+  }, [resolvedPrimaryPhoto]);
+  const primaryPhoto = (!imgError && resolvedPrimaryPhoto) || null;
+  const allPhotos = collectMatrimonialGalleryPhotos(effectiveMemberPhoto, profile?.photos);
   const lastActive = formatLastActive(profile?.updated_at ?? m?.updated_at ?? profile?.created_at);
 
   const allPhones = profile
@@ -330,7 +343,37 @@ export default function MatrimonialProfileDetail() {
               <CardContent className="px-6 pb-6 -mt-14 relative z-10">
                 <div className="flex flex-col sm:flex-row gap-6 items-start">
                   <div className="relative group shrink-0">
-                    {primaryPhoto ? (
+                    {isOwnProfile ? (
+                      <div className="flex flex-col items-center gap-2">
+                        <AvatarUpload
+                          currentUrl={resolvedPrimaryPhoto}
+                          onUploadComplete={async (url) => {
+                            if (!member || !profile) throw new Error("Member record not found.");
+                            await syncMemberPhotoEverywhere({
+                              memberId: member.id,
+                              newPhotoUrl: url,
+                              previousPhotoUrl: resolvedPrimaryPhoto,
+                              matrimonialProfileId: profile.id,
+                              existingPhotos: profile.photos,
+                              queryClient,
+                            });
+                          }}
+                          size="lg"
+                          initials={`${m?.first_name?.[0] ?? ""}${m?.last_name?.[0] ?? ""}`}
+                        />
+                        {primaryPhoto && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="h-8 text-xs text-muted-foreground"
+                            onClick={() => setLightboxUrl(primaryPhoto)}
+                          >
+                            <Maximize2 className="w-3 h-3 mr-1" /> High-Res
+                          </Button>
+                        )}
+                      </div>
+                    ) : primaryPhoto ? (
                       <button
                         type="button"
                         onClick={() => setLightboxUrl(primaryPhoto)}
@@ -436,16 +479,48 @@ export default function MatrimonialProfileDetail() {
                     )}
 
                     {allPhotos.length > 1 && (
-                      <div className="flex gap-2 pt-2">
+                      <div className="flex flex-wrap gap-3 pt-2">
                         {allPhotos.map((url, idx) => (
-                          <button
-                            key={url}
-                            type="button"
-                            onClick={() => setLightboxUrl(url)}
-                            className="rounded-lg overflow-hidden border border-border hover:border-primary"
-                          >
-                            <img src={url} alt={`${fullName} photo ${idx + 1}`} className="w-14 h-14 object-cover object-top" />
-                          </button>
+                          <div key={url} className="flex flex-col items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => setLightboxUrl(url)}
+                              className="rounded-lg overflow-hidden border border-border hover:border-primary"
+                            >
+                              <img src={url} alt={`${fullName} photo ${idx + 1}`} className="w-14 h-14 object-cover object-top" />
+                            </button>
+                            {isOwnProfile && url !== resolvedPrimaryPhoto && (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="h-7 px-2 text-[11px] text-destructive border-destructive/30"
+                                disabled={removingGalleryUrl === url}
+                                onClick={async () => {
+                                  setRemovingGalleryUrl(url);
+                                  try {
+                                    await removeMemberMatrimonialGalleryPhoto({
+                                      profileId: profile.id,
+                                      photoUrlToRemove: url,
+                                      existingPhotos: profile.photos,
+                                      queryClient,
+                                    });
+                                    toast({ title: "Photo removed from gallery" });
+                                  } catch (err) {
+                                    toast({
+                                      title: "Could not remove photo",
+                                      description: safeErrorMessage(err, "Please try again."),
+                                      variant: "destructive",
+                                    });
+                                  } finally {
+                                    setRemovingGalleryUrl(null);
+                                  }
+                                }}
+                              >
+                                <Trash2 className="w-3 h-3 mr-1" /> Remove
+                              </Button>
+                            )}
+                          </div>
                         ))}
                       </div>
                     )}

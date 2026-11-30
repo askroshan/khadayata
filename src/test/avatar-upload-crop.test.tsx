@@ -164,4 +164,49 @@ describe("AvatarCropDialog & AvatarUpload TDD suite", () => {
 
     renderSpy.mockRestore();
   });
+
+  it("renders a visible Change/Upload Photo button, matches blob MIME extension, awaits onUploadComplete, and falls back to initials on broken image", async () => {
+    const validFile = new File(["img"], "me.jpg", { type: "image/jpeg" });
+    const pngBlob = new Blob(["png-bytes"], { type: "image/png" });
+    const renderSpy = vi.spyOn(avatarCropLib, "renderCroppedAvatarBlob").mockResolvedValue(pngBlob);
+    mockUpload.mockResolvedValue({ error: null });
+    mockGetPublicUrl.mockReturnValue({ data: { publicUrl: "https://cdn.example.com/user-123/avatar.png" } });
+
+    const failingSave = vi.fn().mockRejectedValue(new Error("DB update failed"));
+    const { container, rerender } = render(
+      <AvatarUpload currentUrl="https://cdn.example.com/broken.jpg" onUploadComplete={failingSave} initials="KM" />,
+    );
+
+    // Explicit visible action button (not hover-only)
+    expect(screen.getByRole("button", { name: /Change Photo/i })).toBeInTheDocument();
+
+    // Broken image falls back to initials and resets when URL changes
+    const img = screen.getByAltText("Avatar");
+    fireEvent.error(img);
+    expect(screen.getByText("KM")).toBeInTheDocument();
+    rerender(
+      <AvatarUpload currentUrl="https://cdn.example.com/fixed.jpg" onUploadComplete={failingSave} initials="KM" />,
+    );
+    expect(screen.getByAltText("Avatar")).toHaveAttribute("src", "https://cdn.example.com/fixed.jpg");
+
+    // Upload with PNG fallback blob uses avatar.png and awaits onUploadComplete
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(input, { target: { files: [validFile] } });
+    fireEvent.click(screen.getByRole("button", { name: /Save Avatar/i }));
+
+    await waitFor(() => {
+      expect(mockUpload).toHaveBeenCalledWith(
+        "user-123/avatar.png",
+        pngBlob,
+        expect.objectContaining({ upsert: true, contentType: "image/png" }),
+      );
+      expect(failingSave).toHaveBeenCalled();
+      expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ title: "Upload failed" }));
+    });
+    expect(mockToast).not.toHaveBeenCalledWith(expect.objectContaining({ title: "Photo uploaded!" }));
+    // Crop dialog stays open so user can retry when DB save fails
+    expect(screen.getByText(/Crop & Preview Avatar/i)).toBeInTheDocument();
+
+    renderSpy.mockRestore();
+  });
 });

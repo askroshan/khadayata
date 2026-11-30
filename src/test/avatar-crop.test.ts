@@ -7,8 +7,10 @@ import {
   clampZoom,
   computeCoverDimensions,
   clampOffset,
+  computeInitialOffset,
   computeCropRect,
   validateAvatarFile,
+  resolveAvatarUploadFormat,
   renderCroppedAvatarBlob,
 } from "@/lib/avatar-crop";
 
@@ -68,6 +70,25 @@ describe("avatar-crop geometry and canvas helpers (100% coverage)", () => {
       title: "File too large",
       description: "Maximum size is 5MB",
     });
+  });
+
+  it("computes upper-portrait initial offset for tall portrait photos and zero offset for square/landscape", () => {
+    // Tall portrait 400x800 on 240 stage at 1x -> height=480 (maxY=120), biases upward (y > 0)
+    const portraitOffset = computeInitialOffset(400, 800, 240, 1);
+    expect(portraitOffset.x).toBe(0);
+    expect(portraitOffset.y).toBeGreaterThan(0);
+    expect(portraitOffset.y).toBeLessThanOrEqual(120);
+
+    // Square and landscape remain centered
+    expect(computeInitialOffset(500, 500, 240, 1)).toEqual({ x: 0, y: 0 });
+    expect(computeInitialOffset(800, 400, 240, 1)).toEqual({ x: 0, y: 0 });
+  });
+
+  it("resolves upload file extension and contentType from cropped blob MIME type", () => {
+    expect(resolveAvatarUploadFormat("image/webp")).toEqual({ ext: "webp", contentType: "image/webp" });
+    expect(resolveAvatarUploadFormat("image/png")).toEqual({ ext: "png", contentType: "image/png" });
+    expect(resolveAvatarUploadFormat("image/jpeg")).toEqual({ ext: "jpg", contentType: "image/jpeg" });
+    expect(resolveAvatarUploadFormat("")).toEqual({ ext: "webp", contentType: "image/webp" });
   });
 
   it("renders cropped avatar to a Blob via canvas and rejects cleanly on canvas errors", async () => {

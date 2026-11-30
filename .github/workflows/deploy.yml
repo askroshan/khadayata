@@ -113,12 +113,20 @@ jobs:
             echo "Warning: No self-hosted Supabase functions container found on VPS"
           fi
 
-          # 3. Apply idempotent RPC migration for admin Last Login and reload PostgREST schema cache
+          # 3. Apply idempotent migrations and reload PostgREST schema cache
           DB_CONTAINER=$(docker ps --format '{{.Names}}' | grep -E 'supabase[-_]?db' | head -n 1 || true)
           if [ -n "${DB_CONTAINER}" ]; then
             echo "Applying idempotent migration 20261130000001_add_get_member_last_sign_in_function.sql to ${DB_CONTAINER}"
             docker exec -i "${DB_CONTAINER}" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < /opt/khadayataonline/app/supabase/migrations/20261130000001_add_get_member_last_sign_in_function.sql
+            echo "Applying idempotent migration 20261130120000_fix_avatar_and_matrimonial_storage_rls.sql to ${DB_CONTAINER}"
+            docker exec -i "${DB_CONTAINER}" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < /opt/khadayataonline/app/supabase/migrations/20261130120000_fix_avatar_and_matrimonial_storage_rls.sql
             docker exec "${DB_CONTAINER}" psql -U postgres -d postgres -c "NOTIFY pgrst, 'reload schema';"
+            AVATAR_POLICIES=$(docker exec "${DB_CONTAINER}" psql -U postgres -d postgres -tAc "SELECT count(*) FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects' AND policyname IN ('Users can view own avatar', 'Users can upload own avatar', 'Users can update own avatar', 'Users can delete own avatar');")
+            echo "Avatars owner-scoped storage policies count: ${AVATAR_POLICIES}"
+            if [ "${AVATAR_POLICIES}" -ne 4 ]; then
+              echo "ERROR: Expected 4 avatars storage policies, got ${AVATAR_POLICIES}" >&2
+              exit 1
+            fi
             PRIVS=$(docker exec "${DB_CONTAINER}" psql -U postgres -d postgres -tAc "SELECT has_function_privilege('anon', 'public.get_member_last_sign_in()', 'EXECUTE')::text || ',' || has_function_privilege('authenticated', 'public.get_member_last_sign_in()', 'EXECUTE')::text;")
             echo "get_member_last_sign_in execute privileges (anon,authenticated): ${PRIVS}"
             if [ "${PRIVS}" != "false,true" ]; then

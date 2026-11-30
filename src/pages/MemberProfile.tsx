@@ -295,9 +295,17 @@ export default function MemberProfile() {
       <div className="p-6 max-w-3xl space-y-6">
         {/* Header */}
         <div className="flex items-start gap-4">
-          <div className="w-16 h-16 rounded-full gradient-hero flex items-center justify-center text-primary-foreground font-bold text-xl">
-            {member.first_name?.[0]}{member.last_name?.[0]}
-          </div>
+          {member.photo_url ? (
+            <img
+              src={member.photo_url}
+              alt={`${member.first_name ?? ""} ${member.last_name ?? ""}`.trim() || "Member photo"}
+              className="w-16 h-16 rounded-full object-cover object-top border-2 border-background shadow shrink-0 bg-muted"
+            />
+          ) : (
+            <div className="w-16 h-16 rounded-full gradient-hero flex items-center justify-center text-primary-foreground font-bold text-xl shrink-0">
+              {member.first_name?.[0]}{member.last_name?.[0]}
+            </div>
+          )}
           <div>
             <h1 className="text-2xl font-display font-bold">{member.first_name} {member.middle_names} {member.last_name}</h1>
             <div className="flex items-center gap-2 text-sm text-muted-foreground mt-1">

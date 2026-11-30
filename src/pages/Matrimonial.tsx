@@ -1,5 +1,5 @@
-import { useState, useMemo } from "react";
-import { Navigate } from "react-router-dom";
+import { useState, useMemo, useEffect } from "react";
+import { Navigate, Link } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { useMember } from "@/hooks/useMember";
 import { supabase } from "@/integrations/supabase/client";
@@ -12,15 +12,16 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogTrigger } from "@/components/ui/dialog";
 import { Separator } from "@/components/ui/separator";
 import { useToast } from "@/hooks/use-toast";
-import { Heart, Shield, Send, Check, X, Sparkles, User, MapPin, GraduationCap, Briefcase, Ruler, Scale, UtensilsCrossed, Star, Users, Eye, Pencil, Calendar, Gem, BookOpen, Chrome as Home, UserCheck, MessageCircle, Glasses, Car, Globe, Building, BadgeDollarSign, Linkedin, Phone, Crown, Flag, Trash2, Bookmark, Mail } from "lucide-react";
+import { AvatarUpload } from "@/components/AvatarUpload";
+import { Heart, Shield, Send, Check, X, Sparkles, User, MapPin, GraduationCap, Briefcase, Ruler, Scale, UtensilsCrossed, Star, Users, Eye, Pencil, Calendar, Gem, BookOpen, Chrome as Home, UserCheck, MessageCircle, Glasses, Car, Globe, Building, BadgeDollarSign, Linkedin, Phone, Crown, Flag, Trash2, Bookmark, Mail, Lock } from "lucide-react";
 import { EmailMessageThreads } from "@/components/messaging/EmailMessageThreads";
 import matrimonialHero from "@/assets/matrimonial-hero.jpg";
 import { usePermissions } from "@/hooks/useRoles";
-import { Link } from "react-router-dom";
-import { Lock } from "lucide-react";
 
 import { MatrimonialProfile, computeAge, cmToFeetInches, matchScore, hasGotraConflict, hasEkdaConflict } from "@/components/matrimonial/constants";
-import { resolveMemberPhotoUrl } from "@/lib/member-photo";
+import { resolveMemberPhotoUrl, collectMatrimonialGalleryPhotos } from "@/lib/member-photo";
+import { syncMemberPhotoEverywhere, removeMemberMatrimonialGalleryPhoto } from "@/lib/member-photo-sync";
+import { safeErrorMessage } from "@/lib/error-utils";
 import { InfoChip } from "@/components/matrimonial/InfoChip";
 import { ProfileDetailDialog } from "@/components/matrimonial/ProfileDetailDialog";
 import { ProfileForm } from "@/components/matrimonial/ProfileForm";
@@ -40,7 +41,11 @@ function ProfileCard({
   const gotraWarn = myProfile ? hasGotraConflict(myProfile, profile) : false;
   const ekdaWarn = myProfile ? hasEkdaConflict(myProfile, profile) : false;
   const [imgFailed, setImgFailed] = useState(false);
-  const photoSrc = !imgFailed ? resolveMemberPhotoUrl(m?.photo_url, profile.photos) : null;
+  const resolvedPhotoUrl = resolveMemberPhotoUrl(m?.photo_url, profile.photos);
+  useEffect(() => {
+    setImgFailed(false);
+  }, [resolvedPhotoUrl]);
+  const photoSrc = !imgFailed ? resolvedPhotoUrl : null;
 
   return (
     <Card className="border-border hover:border-secondary/40 transition-all group hover:shadow-lg overflow-hidden">
@@ -138,6 +143,8 @@ export default function Matrimonial() {
   const { canManageMatrimonial } = usePermissions();
   const queryClient = useQueryClient();
   const [showForm, setShowForm] = useState(false);
+  const [editProfileOpen, setEditProfileOpen] = useState(false);
+  const [removingGalleryUrl, setRemovingGalleryUrl] = useState<string | null>(null);
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
   const [rishtaTarget, setRishtaTarget] = useState<MatrimonialProfile | null>(null);
   const [rishtaForm, setRishtaForm] = useState({ family_contact_name: "", family_contact_phone: "", message: "" });
@@ -667,9 +674,9 @@ export default function Matrimonial() {
                       </CardTitle>
                       <CardDescription>Your profile as seen by potential matches</CardDescription>
                     </div>
-                    <Dialog>
+                    <Dialog open={editProfileOpen} onOpenChange={setEditProfileOpen}>
                       <DialogTrigger asChild>
-                        <Button variant="outline" size="sm"><Pencil className="w-3.5 h-3.5 mr-1" /> Edit</Button>
+                        <Button variant="outline" size="sm"><Pencil className="w-3.5 h-3.5 mr-1" /> Edit Profile</Button>
                       </DialogTrigger>
                       <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
                         <DialogHeader>
@@ -681,13 +688,102 @@ export default function Matrimonial() {
                           memberId={member?.id ?? ""}
                           currentPhotoUrl={member?.photo_url}
                           initials={`${member?.first_name?.[0] ?? ""}${member?.last_name?.[0] ?? ""}`}
-                          onSuccess={() => {}}
+                          onSuccess={() => setEditProfileOpen(false)}
                         />
                       </DialogContent>
                     </Dialog>
                   </CardHeader>
                   <CardContent>
                     <div className="space-y-6">
+                      {(() => {
+                        const myPrimaryPhoto = resolveMemberPhotoUrl(member?.photo_url, myProfile.photos);
+                        const myAllPhotos = collectMatrimonialGalleryPhotos(member?.photo_url, myProfile.photos);
+                        const extraGalleryPhotos = myAllPhotos.filter((url) => url !== myPrimaryPhoto);
+                        return (
+                          <div className="p-4 rounded-xl border border-border bg-muted/20 space-y-4">
+                            <div className="flex flex-col sm:flex-row items-center sm:items-start gap-4 text-center sm:text-left">
+                              <AvatarUpload
+                                currentUrl={myPrimaryPhoto}
+                                onUploadComplete={async (url) => {
+                                  if (!member) throw new Error("Member record not found.");
+                                  await syncMemberPhotoEverywhere({
+                                    memberId: member.id,
+                                    newPhotoUrl: url,
+                                    previousPhotoUrl: myPrimaryPhoto,
+                                    matrimonialProfileId: myProfile.id,
+                                    existingPhotos: myProfile.photos,
+                                    queryClient,
+                                  });
+                                }}
+                                size="lg"
+                                initials={`${member?.first_name?.[0] ?? ""}${member?.last_name?.[0] ?? ""}`}
+                              />
+                              <div className="space-y-1 flex-1 min-w-0">
+                                <h4 className="font-display font-semibold text-base text-foreground">Profile Photo</h4>
+                                <p className="text-xs text-muted-foreground">
+                                  This photo appears on your matrimonial card, homepage showcase, member directory, and profile page.
+                                </p>
+                                <div className="pt-1">
+                                  <Button asChild size="sm" variant="link" className="h-auto p-0 text-xs">
+                                    <Link to={`/matrimonial/${myProfile.id}`}>
+                                      <Eye className="w-3.5 h-3.5 mr-1" /> Preview Public Profile Page
+                                    </Link>
+                                  </Button>
+                                </div>
+                              </div>
+                            </div>
+
+                            {extraGalleryPhotos.length > 0 && (
+                              <div className="pt-3 border-t border-border/60 space-y-2">
+                                <p className="text-xs font-medium text-muted-foreground">
+                                  Additional Gallery Photos ({extraGalleryPhotos.length})
+                                </p>
+                                <div className="flex flex-wrap gap-3">
+                                  {extraGalleryPhotos.map((url, idx) => (
+                                    <div key={url} className="flex flex-col items-center gap-1.5">
+                                      <img
+                                        src={url}
+                                        alt={`Additional profile photo ${idx + 1}`}
+                                        className="w-16 h-16 rounded-lg object-cover object-top border border-border bg-muted"
+                                      />
+                                      <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        className="h-8 px-2 text-xs text-destructive border-destructive/30"
+                                        disabled={removingGalleryUrl === url}
+                                        onClick={async () => {
+                                          setRemovingGalleryUrl(url);
+                                          try {
+                                            await removeMemberMatrimonialGalleryPhoto({
+                                              profileId: myProfile.id,
+                                              photoUrlToRemove: url,
+                                              existingPhotos: myProfile.photos,
+                                              queryClient,
+                                            });
+                                            toast({ title: "Photo removed from gallery" });
+                                          } catch (err) {
+                                            toast({
+                                              title: "Could not remove photo",
+                                              description: safeErrorMessage(err, "Please try again."),
+                                              variant: "destructive",
+                                            });
+                                          } finally {
+                                            setRemovingGalleryUrl(null);
+                                          }
+                                        }}
+                                      >
+                                        <Trash2 className="w-3 h-3 mr-1" /> Remove
+                                      </Button>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
+
                       {myProfile.about && (
                         <div className="bg-muted/30 rounded-lg p-4">
                           <h4 className="text-xs uppercase tracking-wider text-muted-foreground mb-1">About Me</h4>

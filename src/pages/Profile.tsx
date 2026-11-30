@@ -24,6 +24,7 @@ import { User, Briefcase, GraduationCap, Users, Shield, QrCode, CreditCard as Ed
 import { format } from "date-fns";
 import { resolveChapterSlug } from "@/lib/chapter-nav-utils";
 import { calculateProfileCompleteness } from "@/lib/profile-completion";
+import { syncMemberPhotoEverywhere } from "@/lib/member-photo-sync";
 
 const GENDERS = ["Male", "Female", "Other", "Prefer not to say"];
 
@@ -174,7 +175,13 @@ export default function Profile() {
   const chapterPath = myChapterSlug ? `/chapters/${myChapterSlug}` : null;
 
   const handleAvatarUpload = async (url: string) => {
-    await updateMember.mutateAsync({ photo_url: url });
+    if (!member) throw new Error("Member profile not found.");
+    await syncMemberPhotoEverywhere({
+      memberId: member.id,
+      newPhotoUrl: url,
+      previousPhotoUrl: member.photo_url,
+      queryClient,
+    });
   };
 
   const saveProfile = useMutation({

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -11,6 +11,8 @@ import { useToast } from "@/hooks/use-toast";
 import { AvatarUpload } from "@/components/AvatarUpload";
 import { ChevronRight, Star, UserCheck } from "lucide-react";
 import { safeErrorMessage } from "@/lib/error-utils";
+import { resolveMemberPhotoUrl } from "@/lib/member-photo";
+import { syncMemberPhotoEverywhere } from "@/lib/member-photo-sync";
 import {
   MatrimonialProfile, MARITAL_STATUS, DIETS, COMPLEXIONS, MANGLIK, BLOOD_GROUPS,
   FAMILY_TYPES, FAMILY_STATUS, RASHIS, NAKSHATRAS, HOBBIES, GLASSES_OPTIONS,
@@ -35,29 +37,29 @@ export function ProfileForm({
   const queryClient = useQueryClient();
   const isEdit = !!initial;
   const prefs = (initial?.preferences ?? {}) as Record<string, unknown>;
-  const [photoUrl, setPhotoUrl] = useState<string | null>(
-    currentPhotoUrl ?? initial?.member?.photo_url ?? null
+  const [photoUrl, setPhotoUrl] = useState<string | null>(() =>
+    resolveMemberPhotoUrl(currentPhotoUrl ?? initial?.member?.photo_url, initial?.photos),
   );
 
+  useEffect(() => {
+    const resolved = resolveMemberPhotoUrl(
+      currentPhotoUrl ?? initial?.member?.photo_url,
+      initial?.photos,
+    );
+    if (resolved) setPhotoUrl(resolved);
+  }, [currentPhotoUrl, initial?.member?.photo_url, initial?.photos]);
+
   const handlePhotoUpload = async (url: string) => {
-    setPhotoUrl(url);
     if (!memberId) return;
-    const { error } = await supabase
-      .from("members")
-      .update({ photo_url: url })
-      .eq("id", memberId);
-    if (error) {
-      toast({
-        title: "Photo save failed",
-        description: safeErrorMessage(error, "Could not update profile photo."),
-        variant: "destructive",
-      });
-      return;
-    }
-    toast({ title: "Profile photo updated" });
-    queryClient.invalidateQueries({ queryKey: ["member"] });
-    queryClient.invalidateQueries({ queryKey: ["my-matrimonial"] });
-    queryClient.invalidateQueries({ queryKey: ["matrimonial-profiles"] });
+    await syncMemberPhotoEverywhere({
+      memberId,
+      newPhotoUrl: url,
+      previousPhotoUrl: photoUrl,
+      matrimonialProfileId: initial?.id,
+      existingPhotos: initial?.photos,
+      queryClient,
+    });
+    setPhotoUrl(url);
   };
 
   // Personal

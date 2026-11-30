@@ -227,7 +227,7 @@ export default function PublicMatrimonial() {
                           <img
                             src={photoSrc}
                             alt={initials}
-                            style={{ width: 60, height: 60, borderRadius: "50%", objectFit: "cover", border: `2px solid ${accentColor}30` }}
+                            style={{ width: 60, height: 60, borderRadius: "50%", objectFit: "cover", objectPosition: "top", border: `2px solid ${accentColor}30` }}
                           />
                         ) : (
                           <div style={{

@@ -59,6 +59,37 @@ export function clampOffset(
   };
 }
 
+/**
+ * Defaults tall portrait photos to upper-portrait framing so faces/heads
+ * are centered in the avatar circle instead of chest/neck.
+ */
+export function computeInitialOffset(
+  naturalWidth: number,
+  naturalHeight: number,
+  stageSize: number,
+  zoom: number,
+): { x: number; y: number } {
+  const { height } = computeCoverDimensions(naturalWidth, naturalHeight, stageSize, zoom);
+  if (height <= stageSize + 1) {
+    return { x: 0, y: 0 };
+  }
+  return clampOffset(0, (height - stageSize) * 0.25, naturalWidth, naturalHeight, stageSize, zoom);
+}
+
+export function resolveAvatarUploadFormat(blobType?: string | null): {
+  ext: "webp" | "jpg" | "png";
+  contentType: string;
+} {
+  const normalized = (blobType ?? "").trim().toLowerCase();
+  if (normalized === "image/png") {
+    return { ext: "png", contentType: "image/png" };
+  }
+  if (normalized === "image/jpeg" || normalized === "image/jpg") {
+    return { ext: "jpg", contentType: "image/jpeg" };
+  }
+  return { ext: "webp", contentType: "image/webp" };
+}
+
 export function computeCropRect(
   naturalWidth: number,
   naturalHeight: number,

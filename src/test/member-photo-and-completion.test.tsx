@@ -4,6 +4,8 @@ import { MemoryRouter } from "react-router-dom";
 import {
   resolveMemberPhotoUrl,
   collectMatrimonialGalleryPhotos,
+  buildUpdatedMatrimonialPhotos,
+  removeMatrimonialGalleryPhoto,
 } from "@/lib/member-photo";
 import {
   hasMemberPhoto,
@@ -79,6 +81,39 @@ describe("member-photo single source of truth helpers", () => {
     ).toEqual([
       "https://cdn.example.com/avatar.webp",
       "https://cdn.example.com/extra-1.jpg",
+    ]);
+  });
+
+  it("buildUpdatedMatrimonialPhotos replaces primary photo, drops stale primary/legacy duplicate, and keeps extra gallery photos", () => {
+    expect(
+      buildUpdatedMatrimonialPhotos(
+        "https://cdn.example.com/avatars/u1/avatar.webp?t=200",
+        [
+          "https://cdn.example.com/matrimonial-photos/u1/profile.jpg",
+          "https://cdn.example.com/avatars/u1/avatar.webp?t=100",
+          "https://cdn.example.com/matrimonial-photos/u1/extra-2.jpg",
+        ],
+        "https://cdn.example.com/avatars/u1/avatar.webp?t=100",
+      ),
+    ).toEqual([
+      "https://cdn.example.com/avatars/u1/avatar.webp?t=200",
+      "https://cdn.example.com/matrimonial-photos/u1/extra-2.jpg",
+    ]);
+  });
+
+  it("removeMatrimonialGalleryPhoto removes only the specified photo URL", () => {
+    expect(
+      removeMatrimonialGalleryPhoto(
+        "https://cdn.example.com/matrimonial-photos/u1/extra-1.jpg",
+        [
+          "https://cdn.example.com/avatars/u1/avatar.webp?t=200",
+          "https://cdn.example.com/matrimonial-photos/u1/extra-1.jpg",
+          "https://cdn.example.com/matrimonial-photos/u1/extra-2.jpg",
+        ],
+      ),
+    ).toEqual([
+      "https://cdn.example.com/avatars/u1/avatar.webp?t=200",
+      "https://cdn.example.com/matrimonial-photos/u1/extra-2.jpg",
     ]);
   });
 });

@@ -100,9 +100,17 @@ export default function Directory() {
                   <Card className="shadow-card hover:shadow-elevated transition-all cursor-pointer group hover:-translate-y-0.5">
                     <CardContent className="p-5">
                       <div className="flex items-start gap-3">
-                        <div className="w-12 h-12 rounded-full gradient-jewel flex items-center justify-center text-primary-foreground font-bold text-sm shrink-0 group-hover:scale-110 transition-transform">
-                          {m.first_name?.[0]}{m.last_name?.[0]}
-                        </div>
+                        {m.photo_url ? (
+                          <img
+                            src={m.photo_url}
+                            alt={`${m.first_name ?? ""} ${m.last_name ?? ""}`.trim() || "Member avatar"}
+                            className="w-12 h-12 rounded-full object-cover object-top border border-border shrink-0 bg-muted group-hover:scale-105 transition-transform"
+                          />
+                        ) : (
+                          <div className="w-12 h-12 rounded-full gradient-jewel flex items-center justify-center text-primary-foreground font-bold text-sm shrink-0 group-hover:scale-110 transition-transform">
+                            {m.first_name?.[0]}{m.last_name?.[0]}
+                          </div>
+                        )}
                         <div className="min-w-0">
                           <p className="font-display font-bold text-sm truncate group-hover:text-primary transition-colors">
                             {m.first_name} {m.last_name}

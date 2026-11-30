@@ -11,6 +11,7 @@ import {
   clampZoom,
   computeCoverDimensions,
   clampOffset,
+  computeInitialOffset,
   renderCroppedAvatarBlob,
 } from "@/lib/avatar-crop";
 
@@ -72,11 +73,13 @@ export function AvatarCropDialog({
   const [zoom, setZoom] = useState(AVATAR_MIN_ZOOM);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
+  const [cropError, setCropError] = useState<string | null>(null);
 
   useEffect(() => {
     if (open) {
       setZoom(AVATAR_MIN_ZOOM);
       setOffset({ x: 0, y: 0 });
+      setCropError(null);
     }
   }, [open, imageSrc]);
 
@@ -95,10 +98,11 @@ export function AvatarCropDialog({
     const nw = el.naturalWidth || AVATAR_STAGE_SIZE;
     const nh = el.naturalHeight || AVATAR_STAGE_SIZE;
     setNaturalSize({ width: nw, height: nh });
-    setOffset({ x: 0, y: 0 });
+    setOffset(computeInitialOffset(nw, nh, AVATAR_STAGE_SIZE, AVATAR_MIN_ZOOM));
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.currentTarget.setPointerCapture?.(e.pointerId);
     dragStartRef.current = { x: e.clientX, y: e.clientY, ox: offset.x, oy: offset.y };
     setIsDragging(true);
   };
@@ -110,7 +114,10 @@ export function AvatarCropDialog({
     applyOffset(dragStartRef.current.ox + dx, dragStartRef.current.oy + dy);
   };
 
-  const handlePointerUp = () => {
+  const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+      e.currentTarget.releasePointerCapture?.(e.pointerId);
+    }
     dragStartRef.current = null;
     setIsDragging(false);
   };
@@ -133,18 +140,23 @@ export function AvatarCropDialog({
 
   const handleReset = () => {
     setZoom(AVATAR_MIN_ZOOM);
-    setOffset({ x: 0, y: 0 });
+    setOffset(computeInitialOffset(naturalSize.width, naturalSize.height, AVATAR_STAGE_SIZE, AVATAR_MIN_ZOOM));
   };
 
   const handleConfirm = async () => {
     if (!imgRef.current) return;
-    const blob = await renderCroppedAvatarBlob(imgRef.current, {
-      stageSize: AVATAR_STAGE_SIZE,
-      zoom,
-      offsetX: offset.x,
-      offsetY: offset.y,
-    });
-    await onConfirm(blob);
+    setCropError(null);
+    try {
+      const blob = await renderCroppedAvatarBlob(imgRef.current, {
+        stageSize: AVATAR_STAGE_SIZE,
+        zoom,
+        offsetX: offset.x,
+        offsetY: offset.y,
+      });
+      await onConfirm(blob);
+    } catch (err) {
+      setCropError(err instanceof Error ? err.message : "Could not process image.");
+    }
   };
 
   const dims = computeCoverDimensions(naturalSize.width, naturalSize.height, AVATAR_STAGE_SIZE, zoom);
@@ -298,6 +310,12 @@ export function AvatarCropDialog({
               </div>
             </div>
           </div>
+        )}
+
+        {cropError && (
+          <p role="alert" className="text-xs text-destructive font-medium">
+            {cropError}
+          </p>
         )}
 
         <DialogFooter className="gap-2 sm:gap-0">

@@ -138,4 +138,32 @@ describe("Matrimonial photo upload and rendering", () => {
       "https://example.com/legacy-mat.jpg",
     );
   });
+
+  it("ProfileForm falls back to initial.photos[0] and updates displayed photo when currentPhotoUrl prop changes", () => {
+    const profileWithLegacyPhoto = {
+      ...makeProfile(null),
+      photos: ["https://example.com/mat-only.jpg"],
+    };
+    const { rerender } = renderApp(
+      <ProfileForm
+        initial={profileWithLegacyPhoto}
+        memberId="m-1"
+        currentPhotoUrl={null}
+        initials="AS"
+        onSuccess={vi.fn()}
+      />
+    );
+    expect(document.querySelector('img[src="https://example.com/mat-only.jpg"]')).toBeInTheDocument();
+
+    rerender(
+      <ProfileForm
+        initial={profileWithLegacyPhoto}
+        memberId="m-1"
+        currentPhotoUrl="https://example.com/new-avatar.webp?t=123"
+        initials="AS"
+        onSuccess={vi.fn()}
+      />
+    );
+    expect(document.querySelector('img[src="https://example.com/new-avatar.webp?t=123"]')).toBeInTheDocument();
+  });
 });

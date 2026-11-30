@@ -14,6 +14,7 @@ import { E2E_ACCOUNTS, E2E_PASSWORD } from "@/test/helpers/e2e-accounts";
 import Profile from "@/pages/Profile";
 import Onboarding from "@/pages/Onboarding";
 import { Toaster } from "@/components/ui/toaster";
+import * as avatarCropLib from "@/lib/avatar-crop";
 
 function withToaster(node: ReactNode) {
   return (
@@ -59,14 +60,24 @@ async function signIn(email: string, password = PASS) {
   const {
     data: { session },
   } = await supabase.auth.getSession();
-  if (session?.user?.email?.toLowerCase() === email.toLowerCase()) return;
+  if (session?.user?.email?.toLowerCase() === email.toLowerCase()) {
+    if (session.user.id) {
+      localStorage.setItem(`kh_daily_interstitial_${session.user.id}`, new Date().toISOString().slice(0, 10));
+    }
+    return;
+  }
   const gap = Date.now() - lastSignInAt;
   if (gap < 2500) await new Promise((r) => setTimeout(r, 2500 - gap));
   for (let i = 0; i < 6; i++) {
     await supabase.auth.signOut();
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
+    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
     lastSignInAt = Date.now();
-    if (!error) return;
+    if (!error) {
+      if (data.user?.id) {
+        localStorage.setItem(`kh_daily_interstitial_${data.user.id}`, new Date().toISOString().slice(0, 10));
+      }
+      return;
+    }
     if (/rate limit|fetch failed|network|ECONNREFUSED/i.test(error.message)) {
       await new Promise((r) => setTimeout(r, 3000 * (i + 1)));
       continue;
@@ -942,49 +953,22 @@ describe("Pass 15 Profile + Onboarding (real Kong)", () => {
       });
     }
 
-    // Avatar upload → handleAvatarUpload (ensure storage policy allows member write)
-    try {
-      await admin.storage.createBucket("avatars", { public: true, fileSizeLimit: 5242880 });
-    } catch {
-      /* exists */
-    }
-    // Best-effort storage INSERT policy for authenticated avatars
-    try {
-      const { execFileSync } = await import("node:child_process");
-      execFileSync(
-        "docker",
-        ["exec", "-i", "supabase_db_khadayata-local", "psql", "-U", "postgres", "-d", "postgres", "-v", "ON_ERROR_STOP=0"],
-        {
-          input: `
-INSERT INTO storage.buckets (id, name, public) VALUES ('avatars','avatars', true)
-  ON CONFLICT (id) DO UPDATE SET public = true;
-DO $$ BEGIN
-  CREATE POLICY covpo_avatars_insert ON storage.objects FOR INSERT TO authenticated
-    WITH CHECK (bucket_id = 'avatars' AND (storage.foldername(name))[1] = auth.uid()::text);
-EXCEPTION WHEN duplicate_object THEN NULL; END $$;
-DO $$ BEGIN
-  CREATE POLICY covpo_avatars_update ON storage.objects FOR UPDATE TO authenticated
-    USING (bucket_id = 'avatars' AND (storage.foldername(name))[1] = auth.uid()::text);
-EXCEPTION WHEN duplicate_object THEN NULL; END $$;
-`,
-          encoding: "utf8",
-        },
-      );
-    } catch {
-      /* non-fatal */
-    }
-
-    // Stub storage so AvatarUpload always reaches onUploadComplete → Profile.handleAvatarUpload
+    // Stub storage & cropper so AvatarUpload always reaches onUploadComplete → Profile.handleAvatarUpload
     const realStorageFrom = supabase.storage.from.bind(supabase.storage);
     const storageSpy = vi.spyOn(supabase.storage, "from").mockImplementation(((bucket: string) => {
       if (bucket !== "avatars") return realStorageFrom(bucket);
       return {
-        upload: async () => ({ data: { path: `${PREFIX}/avatar.png` }, error: null }),
+        upload: async () => ({ data: { path: `${PREFIX}/avatar.webp` }, error: null }),
         getPublicUrl: () => ({
-          data: { publicUrl: `http://127.0.0.1:54331/storage/v1/object/public/avatars/${PREFIX}.png` },
+          data: { publicUrl: `http://127.0.0.1:54331/storage/v1/object/public/avatars/${PREFIX}.webp` },
         }),
       } as never;
     }) as typeof supabase.storage.from);
+    const createObjectUrlSpy = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:covpo-avatar");
+    const revokeObjectUrlSpy = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    const renderBlobSpy = vi
+      .spyOn(avatarCropLib, "renderCroppedAvatarBlob")
+      .mockResolvedValue(new Blob(["webp"], { type: "image/webp" }));
 
     const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement | null;
     expect(fileInput).toBeTruthy();
@@ -993,8 +977,13 @@ EXCEPTION WHEN duplicate_object THEN NULL; END $$;
       "covpo-avatar.png",
       { type: "image/png" },
     );
-    await user.upload(fileInput!, png);
+    fireEvent.change(fileInput!, { target: { files: [png] } });
+    const saveAvatarBtn = await screen.findByRole("button", { name: /Save Avatar/i });
+    fireEvent.click(saveAvatarBtn);
     await waitFor(() => expect(document.body.textContent).toMatch(/Photo uploaded/i), { timeout: 30_000 });
+    renderBlobSpy.mockRestore();
+    revokeObjectUrlSpy.mockRestore();
+    createObjectUrlSpy.mockRestore();
     storageSpy.mockRestore();
 
     unmount();

@@ -17,6 +17,10 @@ test.describe("Matrimonial E2E (Public, Search/Filter, Matching, Photo Upload, P
   });
 
   test("Signed-in member: Matches, Search, Advanced Filters, View Profile, and Photo Upload form", async ({ page }) => {
+    await page.addLocatorHandler(
+      page.getByRole("button", { name: /Close for Today/i }),
+      async (btn) => { await btn.click(); },
+    );
     await signInAs(page, E2E_ACCOUNTS.member.email);
     await page.goto("/matrimonial/manage");
     await expect(page.getByRole("heading", { name: /Matrimonial/i })).toBeVisible({ timeout: 20_000 });

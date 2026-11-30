@@ -134,3 +134,17 @@ user correction, or operational gotcha must append an entry here (see
   - In `verify-invite-matrimonial.yml`, soft-archive seed rows before `tmp_relink`, exclude `is_deleted = true` in `NOT EXISTS`, and non-destructively sync `members.photo_url` <-> `matrimonial_profiles.photos[1]` (with zero `DELETE FROM`).
 - **Regression tests**: `src/test/member-photo-and-completion.test.tsx`, `src/test/home-matrimonial-blocks.test.tsx`, `src/test/matrimonial-photo.test.tsx`, `src/test/matrimonial-backfill-integrity.test.ts`.
 
+### 2026-11-30 — Candidate Photo Upload Failures (Storage RLS `SELECT` Gap), Stale Matrimonial Photos & Portrait Cropping
+- **Symptom**: Candidates reported that their matrimonial photos were wrong/unframed and they could not upload or replace their photos.
+- **Root causes**:
+  1. `20260419182519_fix_rls_security_issues.sql` dropped broad `SELECT` policies on `storage.objects` for `avatars` and `matrimonial-photos` without adding owner-scoped `SELECT` policies. Supabase Storage's `upsert: true` executes `INSERT ... ON CONFLICT DO UPDATE ... RETURNING`, which fails with `403 new row violates row-level security policy` unless owner-scoped `SELECT`, `INSERT`, `UPDATE` (with `WITH CHECK`), and `DELETE` policies are all present.
+  2. Updating a photo in `Profile.tsx` or `ProfileForm.tsx` only updated `members.photo_url` and left stale `matrimonial_profiles.photos` entries behind (266/266 profiles had mismatched URLs), with no UI to remove extra gallery photos or update photos directly from the Matrimonial `My Profile` tab or own `/matrimonial/:id` detail page.
+  3. `AvatarUpload.tsx` hid its upload control behind `opacity-0 group-hover:opacity-100` (invisible on mobile touchscreens), did not `await onUploadComplete` before showing `"Photo uploaded!"`, hardcoded `avatar.webp` even on non-WebP canvas fallbacks, and lacked `onError` fallback to initials.
+  4. `AvatarCropDialog.tsx` defaulted tall portraits to vertical center (`y = 0`, cropping faces off), lacked pointer capture during drag, and several `<img>` tags (`avatar.tsx`, `PublicMatrimonial.tsx`, `Index.tsx`, `Search.tsx`) lacked `object-top`, while `Directory.tsx` and `MemberProfile.tsx` omitted `photo_url`.
+- **Guardrail**:
+  - Maintain owner-scoped `SELECT`, `INSERT`, `UPDATE`, and `DELETE` policies on `storage.objects` for both `avatars` and `matrimonial-photos` (`supabase/migrations/20261130120000_fix_avatar_and_matrimonial_storage_rls.sql`, applied automatically in `.github/workflows/deploy.yml`).
+  - Route all member/candidate photo updates through `syncMemberPhotoEverywhere()` (`src/lib/member-photo-sync.ts`) and `buildUpdatedMatrimonialPhotos()` (`src/lib/member-photo.ts`) so `members.photo_url` and `matrimonial_profiles.photos[0]` stay synchronized and stale primary duplicates are removed.
+  - Keep `AvatarUpload` visible on mobile and desktop (`>=44px` touch target), await `onUploadComplete`, default portrait crops to upper-portrait framing (`computeInitialOffset`), and render all member portraits with `object-cover object-top`.
+- **Regression tests**: `src/test/avatar-storage-rls.test.ts`, `src/test/avatar-crop.test.ts`, `src/test/avatar-upload-crop.test.tsx`, `src/test/matrimonial-photo.test.tsx`, `src/test/member-photo-and-completion.test.tsx`, `e2e/matrimonial-photo-update.spec.ts`.
+
+
