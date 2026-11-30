@@ -99,4 +99,40 @@ describe("local RLS by role (real rows)", () => {
       expect(rows.length).toBe(1);
     });
   });
+
+  it("get_member_last_sign_in returns non-null timestamps DESC for Global Admin and 0 rows for non-Global Admin", async () => {
+    await withPg(async (client) => {
+      const ga = await findUserWithRole(client, "Global Admin");
+      expect(ga).toBeTruthy();
+      await asUser(client, ga!.userId, async () => {
+        const { rows } = await client.query<{ member_id: string; last_sign_in_at: string }>(
+          `SELECT member_id, last_sign_in_at FROM get_member_last_sign_in()`,
+        );
+        expect(rows.length).toBeGreaterThan(0);
+        for (let i = 0; i < rows.length; i += 1) {
+          expect(rows[i].last_sign_in_at).toBeTruthy();
+          if (i > 0) {
+            expect(new Date(rows[i - 1].last_sign_in_at).getTime()).toBeGreaterThanOrEqual(
+              new Date(rows[i].last_sign_in_at).getTime(),
+            );
+          }
+        }
+      });
+
+      const regular = await findRegularMember(client);
+      expect(regular).toBeTruthy();
+      await asUser(client, regular!.userId, async () => {
+        const { rows } = await client.query(`SELECT member_id FROM get_member_last_sign_in()`);
+        expect(rows.length).toBe(0);
+      });
+
+      const ca = await findUserWithRole(client, "Chapter Admin");
+      if (ca) {
+        await asUser(client, ca.userId, async () => {
+          const { rows } = await client.query(`SELECT member_id FROM get_member_last_sign_in()`);
+          expect(rows.length).toBe(0);
+        });
+      }
+    });
+  });
 });

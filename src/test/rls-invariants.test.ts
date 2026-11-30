@@ -43,6 +43,11 @@ describe("RLS column-protection invariants (live DB)", () => {
     expect(error?.code).toBe("42501");
   });
 
+  it("get_member_last_sign_in is not callable by anon (deliberately revoked, 42501)", async () => {
+    const { error } = await supabase.rpc("get_member_last_sign_in");
+    expect(error?.code).toBe("42501");
+  });
+
   it("guard triggers block privilege columns: verification_level, verified, oral history status", async () => {
     // Probe information_schema via rpc is not available; instead assert via
     // pg catalogs exposed through the pg_meta? Not available to anon either.
