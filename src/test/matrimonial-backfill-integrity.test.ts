@@ -65,4 +65,19 @@ describe("matrimonial backfill & relink workflow integrity", () => {
   it("preserves photo_url during relink merges in the maintenance workflow", () => {
     expect(workflowSrc).toContain("COALESCE(NULLIF(m_canon.photo_url, ''), m_dup.photo_url)");
   });
+
+  it("soft-archives coverage seed rows before tmp_relink and ignores deleted profiles during relink", () => {
+    const seedIdx = workflowSrc.indexOf("SET is_deleted = true");
+    const relinkIdx = workflowSrc.indexOf("CREATE TEMP TABLE tmp_relink");
+    expect(seedIdx).toBeGreaterThan(-1);
+    expect(relinkIdx).toBeGreaterThan(-1);
+    expect(seedIdx).toBeLessThan(relinkIdx);
+    expect(workflowSrc).toMatch(/mp2\.is_deleted\s*=\s*false/);
+  });
+
+  it("synchronizes members.photo_url and matrimonial_profiles.photos non-destructively", () => {
+    expect(workflowSrc).toContain("profiles_photo_mismatch");
+    expect(workflowSrc).toContain("SET photo_url = trim(mp.photos[1])");
+    expect(workflowSrc).toContain("ARRAY[trim(m.photo_url)] || COALESCE(mp.photos[2:], ARRAY[]::text[])");
+  });
 });

@@ -20,6 +20,7 @@ import { Link } from "react-router-dom";
 import { Lock } from "lucide-react";
 
 import { MatrimonialProfile, computeAge, cmToFeetInches, matchScore, hasGotraConflict, hasEkdaConflict } from "@/components/matrimonial/constants";
+import { resolveMemberPhotoUrl } from "@/lib/member-photo";
 import { InfoChip } from "@/components/matrimonial/InfoChip";
 import { ProfileDetailDialog } from "@/components/matrimonial/ProfileDetailDialog";
 import { ProfileForm } from "@/components/matrimonial/ProfileForm";
@@ -39,7 +40,7 @@ function ProfileCard({
   const gotraWarn = myProfile ? hasGotraConflict(myProfile, profile) : false;
   const ekdaWarn = myProfile ? hasEkdaConflict(myProfile, profile) : false;
   const [imgFailed, setImgFailed] = useState(false);
-  const photoSrc = !imgFailed ? (profile.photos?.[0] || m?.photo_url || null) : null;
+  const photoSrc = !imgFailed ? resolveMemberPhotoUrl(m?.photo_url, profile.photos) : null;
 
   return (
     <Card className="border-border hover:border-secondary/40 transition-all group hover:shadow-lg overflow-hidden">

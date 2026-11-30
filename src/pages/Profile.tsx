@@ -23,6 +23,7 @@ import { FamilyInviteDialog, PendingInvitationsList } from "@/components/profile
 import { User, Briefcase, GraduationCap, Users, Shield, QrCode, CreditCard as Edit, Check, X, Plus, Trash2, MapPin, Award, Heart, ArrowRight } from "lucide-react";
 import { format } from "date-fns";
 import { resolveChapterSlug } from "@/lib/chapter-nav-utils";
+import { calculateProfileCompleteness } from "@/lib/profile-completion";
 
 const GENDERS = ["Male", "Female", "Other", "Prefer not to say"];
 
@@ -298,15 +299,16 @@ export default function Profile() {
     current_city_id?: string | null;
   } | null;
   const hasSocialHandle = Object.values(memberExt?.social_links ?? {}).some((v) => Boolean(v?.trim()));
-  const fields = [
-    !!member?.first_name, !!member?.last_name, !!member?.gender, !!member?.dob,
-    !!member?.chapter_id, !!member?.birth_place,
-    !!memberExt?.current_country_id, !!memberExt?.current_city_id,
+  const { percentage: completeness, missingPhoto } = calculateProfileCompleteness({
+    member,
+    currentCountryId: memberExt?.current_country_id,
+    currentCityId: memberExt?.current_city_id,
     hasSocialHandle,
-    (education?.length ?? 0) > 0, (employment?.length ?? 0) > 0,
-    (skills?.length ?? 0) > 0, (languages?.length ?? 0) > 0,
-  ];
-  const completeness = Math.round((fields.filter(Boolean).length / fields.length) * 100);
+    educationCount: education?.length ?? 0,
+    employmentCount: employment?.length ?? 0,
+    skillsCount: skills?.length ?? 0,
+    languagesCount: languages?.length ?? 0,
+  });
   const qrData = member?.global_id ?? member?.id ?? "";
 
   return (
@@ -454,6 +456,11 @@ export default function Profile() {
               <span className="text-sm font-bold text-primary">{completeness}%</span>
             </div>
             <Progress value={completeness} className="h-2" />
+            {missingPhoto && (
+              <p className="text-xs text-muted-foreground mt-2">
+                Upload a profile photo above to complete your profile and show your avatar across chapters and directory.
+              </p>
+            )}
           </CardContent>
         </Card>
 

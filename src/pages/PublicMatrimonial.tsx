@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Heart, Search, MapPin, GraduationCap, Lock, ArrowRight, User, Users, Star } from "lucide-react";
 import LoginGate from "@/components/LoginGate";
+import { resolveMemberPhotoUrl } from "@/lib/member-photo";
 import { isE2ETestMember, isPlaceholderMemberName } from "@/lib/test-members";
 
 const LOGO = "/Screenshot_2026-03-16_at_9.18.14_AM.png";
@@ -36,7 +37,7 @@ export default function PublicMatrimonial() {
         .select(`
           id, about, diet, marital_status, gotra, education_level, education_field,
           position_title, current_city, current_state, country, citizenship,
-          hobbies, verified, manglik, ekda,
+          hobbies, photos, verified, manglik, ekda,
           member:members!matrimonial_profiles_member_id_fkey(
             id, first_name, last_name, gender, dob, photo_url,
             chapters(name)
@@ -210,6 +211,7 @@ export default function PublicMatrimonial() {
                 const gender = member?.gender;
                 const initials = getInitials(member);
                 const accentColor = gender === "female" ? "#C0392B" : "#2C3E50";
+                const photoSrc = resolveMemberPhotoUrl(member?.photo_url, p.photos);
 
                 return (
                   <div key={p.id} style={{
@@ -221,9 +223,9 @@ export default function PublicMatrimonial() {
                     {/* Profile top */}
                     <div style={{ background: `linear-gradient(135deg, ${accentColor}18, ${accentColor}08)`, padding: "20px 20px 14px" }}>
                       <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-                        {member?.photo_url ? (
+                        {photoSrc ? (
                           <img
-                            src={member.photo_url}
+                            src={photoSrc}
                             alt={initials}
                             style={{ width: 60, height: 60, borderRadius: "50%", objectFit: "cover", border: `2px solid ${accentColor}30` }}
                           />

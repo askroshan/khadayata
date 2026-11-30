@@ -6,7 +6,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
-import { UserCheck, Globe, ShieldCheck, Share2, Copy, Check, MessageCircle, ArrowRight } from "lucide-react";
+import { UserCheck, Globe, ShieldCheck, Share2, Copy, Check, MessageCircle, ArrowRight, Camera } from "lucide-react";
+import { getInterstitialRequirements } from "@/lib/profile-completion";
 
 function todayKey(): string {
   return new Date().toISOString().slice(0, 10);
@@ -14,19 +15,27 @@ function todayKey(): string {
 
 export function ProfileCompletionInterstitial() {
   const { user } = useAuth();
-  const { data: member } = useMember();
+  const { member, isLoading } = useMember();
   const { toast } = useToast();
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
 
+  const { needsOnboardingOrChapter, needsPhoto, needsProfile, needsGlobalId } =
+    getInterstitialRequirements(member);
+  const shouldShowInterstitial = needsProfile || needsGlobalId;
+
   useEffect(() => {
-    if (!user?.id) return;
+    if (!user?.id || isLoading) return;
+    if (!shouldShowInterstitial) {
+      setOpen(false);
+      return;
+    }
     const storageKey = `kh_daily_interstitial_${user.id}`;
     const lastShown = localStorage.getItem(storageKey);
     if (lastShown !== todayKey()) {
       setOpen(true);
     }
-  }, [user?.id]);
+  }, [user?.id, isLoading, shouldShowInterstitial]);
 
   const handleClose = () => {
     if (user?.id) {
@@ -37,8 +46,6 @@ export function ProfileCompletionInterstitial() {
 
   if (!user) return null;
 
-  const needsProfile = !member?.onboarding_completed || !member?.chapter_id;
-  const needsGlobalId = !member?.global_id || (member?.verification_level ?? 0) < 1;
   const referralUrl = `${window.location.origin}/auth${member?.global_id ? `?ref=${encodeURIComponent(member.global_id)}` : ""}`;
   const whatsappText = `Join me on KhadayataOnline — the global Khadayata community platform! Create your profile, join your local chapter, and get your Global ID: ${referralUrl}`;
 
@@ -64,7 +71,7 @@ export function ProfileCompletionInterstitial() {
             Strengthen Your Khadayata Identity
           </DialogTitle>
           <DialogDescription>
-            Complete your profile, join your local chapter, earn vouches for your Global ID, and invite known Khadayatas to grow our trusted global network.
+            Complete your profile, upload your profile photo, join your local chapter, earn vouches for your Global ID, and invite known Khadayatas to grow our trusted global network.
           </DialogDescription>
         </DialogHeader>
 
@@ -75,7 +82,7 @@ export function ProfileCompletionInterstitial() {
             <div className="flex-1 min-w-0">
               <div className="flex items-center justify-between gap-2">
                 <p className="text-sm font-semibold text-foreground">Complete Profile &amp; Join a Local Chapter</p>
-                {!needsProfile && <Badge variant="outline" className="text-[10px] text-success border-success/40">Done</Badge>}
+                {!needsOnboardingOrChapter && <Badge variant="outline" className="text-[10px] text-success border-success/40">Done</Badge>}
               </div>
               <p className="text-xs text-muted-foreground mt-0.5">
                 Keep your details up to date and connect with your city or regional chapter.
@@ -83,6 +90,25 @@ export function ProfileCompletionInterstitial() {
               <Button asChild size="sm" variant="link" className="h-auto p-0 mt-1 text-xs" onClick={handleClose}>
                 <Link to={member?.onboarding_completed ? "/profile" : "/onboarding"}>
                   {member?.onboarding_completed ? "Update Profile & Chapter" : "Complete Onboarding"} <ArrowRight className="w-3 h-3 ml-1" />
+                </Link>
+              </Button>
+            </div>
+          </div>
+
+          {/* 2. Upload Profile Photo */}
+          <div className="flex items-start gap-3 p-3 rounded-xl border border-border bg-muted/30">
+            <Camera className="w-5 h-5 text-primary shrink-0 mt-0.5" />
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-sm font-semibold text-foreground">Upload Your Profile Photo</p>
+                {!needsPhoto && <Badge variant="outline" className="text-[10px] text-success border-success/40">Done</Badge>}
+              </div>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Add a clear profile photo so your avatar appears across your chapter, directory, and matrimonial listings.
+              </p>
+              <Button asChild size="sm" variant="link" className="h-auto p-0 mt-1 text-xs" onClick={handleClose}>
+                <Link to="/profile">
+                  {needsPhoto ? "Upload Profile Photo" : "Update Profile Photo"} <ArrowRight className="w-3 h-3 ml-1" />
                 </Link>
               </Button>
             </div>

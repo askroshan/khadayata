@@ -119,3 +119,18 @@ user correction, or operational gotcha must append an entry here (see
   - Do not cap `Admin.tsx`'s `allMembers` query at 200 rows; sort members client-side via `sortMembers()` in `src/lib/admin-utils.ts` with `NULLS LAST` in both ascending and descending directions and stable `0` comparison on ties.
   - Hide the `Last Login` column and skip the RPC for non-Global Admin roles.
 - **Regression tests**: `src/test/members-last-login.test.tsx`, `src/test/rls-invariants.test.ts`, `src/test/local-db/rls-by-role.test.ts`, `e2e/admin-members-last-login.spec.ts`.
+
+### 2026-11-30 — Single Source of Truth for Member Photos, Interstitial `useMember()` Bug & Photo Completion Criterion
+- **Symptom**: Chapter pages (e.g., `/chapters/dallas-texas-chapter`, `/chapters/ahmedabad`) showed initials fallbacks instead of avatars for some members, and `ProfileCompletionInterstitial` never reflected a member's real onboarding/chapter/Global ID status or prompted for a profile photo.
+- **Root cause**:
+  1. `ProfileCompletionInterstitial.tsx` destructured `const { data: member } = useMember()` instead of `const { member } = useMember()`, leaving `member` permanently `undefined`.
+  2. `matrimonial-blocks.ts`, `Matrimonial.tsx`, `MatrimonialProfileDetail.tsx`, and `scripts/generate_monthly_matrimonial_pdfs.py` preferred `matrimonial_profiles.photos[0]` over canonical `members.photo_url`, while `Profile.tsx` / `AvatarUpload.tsx` wrote only to `members.photo_url`.
+  3. `members.photo_url` was not part of the profile completeness criteria in `Profile.tsx` or `ProfileCompletionInterstitial.tsx`.
+  4. In `.github/workflows/verify-invite-matrimonial.yml`, soft-archiving coverage-seed rows ran *after* `CREATE TEMP TABLE tmp_relink`, and `NOT EXISTS` did not exclude `is_deleted = true`, blocking email-based relinking of duplicate rows when an archived seed existed.
+- **Guardrail**:
+  - Resolve member avatars everywhere through `resolveMemberPhotoUrl(member.photo_url, profile.photos)` (`src/lib/member-photo.ts`), treating `members.photo_url` as the canonical single source of truth.
+  - Evaluate profile completeness and interstitial requirements via `calculateProfileCompleteness` and `getInterstitialRequirements` (`src/lib/profile-completion.ts`), including `hasMemberPhoto(member)` so photo-less profiles are prompted to upload a photo.
+  - Keep `AvatarImage` (`src/components/ui/avatar.tsx`) styled with `object-cover` so non-square uploads do not distort.
+  - In `verify-invite-matrimonial.yml`, soft-archive seed rows before `tmp_relink`, exclude `is_deleted = true` in `NOT EXISTS`, and non-destructively sync `members.photo_url` <-> `matrimonial_profiles.photos[1]` (with zero `DELETE FROM`).
+- **Regression tests**: `src/test/member-photo-and-completion.test.tsx`, `src/test/home-matrimonial-blocks.test.tsx`, `src/test/matrimonial-photo.test.tsx`, `src/test/matrimonial-backfill-integrity.test.ts`.
+

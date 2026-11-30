@@ -104,4 +104,38 @@ describe("Matrimonial photo upload and rendering", () => {
     await user.click(screen.getByRole("button", { name: "Open Detail" }));
     expect(await screen.findByText("AS")).toBeInTheDocument();
   });
+
+  it("ProfileDetailDialog prefers canonical member.photo_url over photos[0] and falls back to photos[0]", async () => {
+    const user = userEvent.setup();
+    const bothSet = {
+      ...makeProfile("https://example.com/canonical.webp"),
+      photos: ["https://example.com/legacy-mat.jpg"],
+    };
+    const { unmount } = renderApp(
+      <ProfileDetailDialog profile={bothSet}>
+        <button>Open Both</button>
+      </ProfileDetailDialog>
+    );
+    await user.click(screen.getByRole("button", { name: "Open Both" }));
+    expect(await screen.findByAltText("Aarav Shah")).toHaveAttribute(
+      "src",
+      "https://example.com/canonical.webp",
+    );
+    unmount();
+
+    const fallbackOnly = {
+      ...makeProfile(null),
+      photos: ["https://example.com/legacy-mat.jpg"],
+    };
+    renderApp(
+      <ProfileDetailDialog profile={fallbackOnly}>
+        <button>Open Fallback</button>
+      </ProfileDetailDialog>
+    );
+    await user.click(screen.getByRole("button", { name: "Open Fallback" }));
+    expect(await screen.findByAltText("Aarav Shah")).toHaveAttribute(
+      "src",
+      "https://example.com/legacy-mat.jpg",
+    );
+  });
 });

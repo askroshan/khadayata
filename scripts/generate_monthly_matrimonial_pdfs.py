@@ -301,7 +301,7 @@ def build_category_pdf(
         m = p.get("member") or {}
         full_name = f"{m.get('first_name') or ''} {m.get('last_name') or ''}".strip() or "Community Member"
         age = compute_age(m.get("dob"))
-        photo_url = (p.get("photos") or [None])[0] or m.get("photo_url")
+        photo_url = m.get("photo_url") or (p.get("photos") or [None])[0]
         photo_buf = fetch_optimized_photo(photo_url)
 
         if photo_buf:

@@ -232,6 +232,29 @@ describe("matrimonial-blocks pure helpers", () => {
       "in-girl-no-photo-newer",
     ]);
   });
+
+  it("prefers canonical member.photo_url over row.photos[0] when both exist", () => {
+    const rows: HomeMatrimonialRow[] = [
+      {
+        id: "in-boy-both",
+        created_at: "2026-11-20T10:00:00Z",
+        current_city: "Ahmedabad",
+        current_state: "Gujarat",
+        country: "India",
+        visa_type: null,
+        photos: ["https://cdn.example.com/legacy-mat.jpg"],
+        member: {
+          first_name: "Rohan",
+          last_name: "Patel",
+          gender: "Male",
+          dob: "1995-03-10",
+          photo_url: "https://cdn.example.com/canonical-avatar.webp",
+        },
+      },
+    ];
+    const blocks = categorizeLatestMatrimonialProfiles(rows, 1);
+    expect(blocks.indianBoys[0].photoUrl).toBe("https://cdn.example.com/canonical-avatar.webp");
+  });
 });
 
 describe("LatestMatrimonialBlocks component", () => {

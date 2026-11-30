@@ -93,7 +93,23 @@ jobs:
                   AND lower(u2.email) = regexp_replace(lower(trim(u.email)), '@(gmil|gmai|gmal)\\.com$|@gmail\\.con$', '@gmail.com', 'i')
               );
 
-            -- Ensure 1-to-1 canon_member_id (non-destructive DISTINCT ON)
+            -- Soft-archive the 10 Nov-1 coverage-test seed rows BEFORE relink so canonical members are not blocked by archived stubs
+            UPDATE public.matrimonial_profiles
+            SET is_deleted = true,
+                deleted_at = now(),
+                updated_at = now()
+            WHERE external_profile_id IS NULL
+              AND is_deleted = false
+              AND about ~* '^(Female )?coverage seed';
+
+            -- Clear leftover coverage-seed bio text from real imported profiles
+            UPDATE public.matrimonial_profiles
+            SET about = NULL,
+                updated_at = now()
+            WHERE external_profile_id IS NOT NULL
+              AND about ~* '^(Female )?coverage seed';
+
+            -- Ensure 1-to-1 canon_member_id (non-destructive DISTINCT ON; ignore soft-deleted profiles)
             CREATE TEMP TABLE tmp_relink AS
             SELECT DISTINCT ON (canon_member_id) *
             FROM (
@@ -112,11 +128,15 @@ jobs:
                AND u_canon.id <> COALESCE(m_dup.user_id, '00000000-0000-0000-0000-000000000000'::uuid)
               JOIN public.members m_canon ON m_canon.user_id = u_canon.id
               WHERE mp.deleted_at IS NULL
+                AND mp.is_deleted = false
                 AND (u_dup.email IS NULL OR u_dup.email LIKE '%,%')
                 AND mp.contact_email IS NOT NULL
                 AND NOT EXISTS (
                   SELECT 1 FROM public.matrimonial_profiles mp2
-                  WHERE mp2.member_id = m_canon.id AND mp2.id <> mp.id
+                  WHERE mp2.member_id = m_canon.id
+                    AND mp2.id <> mp.id
+                    AND mp2.is_deleted = false
+                    AND mp2.deleted_at IS NULL
                 )
               ORDER BY mp.id, m_canon.created_at ASC
             ) sub
@@ -189,21 +209,26 @@ jobs:
               AND mp.is_deleted = false
               AND m.chapter_id IS NULL;
 
-            -- Soft-archive the 10 Nov-1 coverage-test seed rows (explicitly approved; no hard DELETE, members untouched)
-            UPDATE public.matrimonial_profiles
-            SET is_deleted = true,
-                deleted_at = now(),
-                updated_at = now()
-            WHERE external_profile_id IS NULL
-              AND is_deleted = false
-              AND about ~* '^(Female )?coverage seed';
+            -- Backfill missing canonical members.photo_url from active matrimonial_profiles.photos[1]
+            UPDATE public.members m
+            SET photo_url = trim(mp.photos[1])
+            FROM public.matrimonial_profiles mp
+            WHERE mp.member_id = m.id
+              AND mp.deleted_at IS NULL
+              AND mp.is_deleted = false
+              AND NULLIF(trim(coalesce(m.photo_url, '')), '') IS NULL
+              AND NULLIF(trim(coalesce(mp.photos[1], '')), '') IS NOT NULL;
 
-            -- Clear leftover coverage-seed bio text from real imported profiles
-            UPDATE public.matrimonial_profiles
-            SET about = NULL,
+            -- Keep matrimonial_profiles.photos[1] aligned with canonical members.photo_url (preserving extra photos)
+            UPDATE public.matrimonial_profiles mp
+            SET photos = ARRAY[trim(m.photo_url)] || COALESCE(mp.photos[2:], ARRAY[]::text[]),
                 updated_at = now()
-            WHERE external_profile_id IS NOT NULL
-              AND about ~* '^(Female )?coverage seed';
+            FROM public.members m
+            WHERE mp.member_id = m.id
+              AND mp.deleted_at IS NULL
+              AND mp.is_deleted = false
+              AND NULLIF(trim(coalesce(m.photo_url, '')), '') IS NOT NULL
+              AND mp.photos[1] IS DISTINCT FROM trim(m.photo_url);
 
             -- Never delete rows automatically; unreferenced duplicate stubs remain untouched unless explicitly approved.
 
@@ -215,11 +240,13 @@ jobs:
               count(*) FILTER (WHERE u.email IS NOT NULL) AS profiles_with_auth_email,
               count(*) FILTER (WHERE u.email IS NULL) AS profiles_still_missing_auth_email,
               count(*) FILTER (WHERE m.chapter_id IS NULL) AS profiles_missing_chapter_id,
-              count(*) FILTER (WHERE lower(trim(coalesce(m.first_name, ''))) IN ('', 'member', 'pending', 'verification') OR lower(trim(coalesce(m.last_name, ''))) IN ('', 'member', 'verification')) AS profiles_with_placeholder_name
+              count(*) FILTER (WHERE lower(trim(coalesce(m.first_name, ''))) IN ('', 'member', 'pending', 'verification') OR lower(trim(coalesce(m.last_name, ''))) IN ('', 'member', 'verification')) AS profiles_with_placeholder_name,
+              count(*) FILTER (WHERE NULLIF(trim(coalesce(m.photo_url, '')), '') IS NOT NULL AND mp.photos[1] IS DISTINCT FROM trim(m.photo_url)) AS profiles_photo_mismatch
             FROM public.matrimonial_profiles mp
             JOIN public.members m ON m.id = mp.member_id
             LEFT JOIN auth.users u ON u.id = m.user_id
-            WHERE mp.deleted_at IS NULL;
+            WHERE mp.deleted_at IS NULL
+              AND mp.is_deleted = false;
 
             COMMIT;
           "

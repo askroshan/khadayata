@@ -1,4 +1,5 @@
 import { computeAge } from "@/components/matrimonial/constants";
+import { resolveMemberPhotoUrl } from "@/lib/member-photo";
 import { isE2ETestMember, isPlaceholderMemberName } from "@/lib/test-members";
 
 export interface HomeMatrimonialRow {
@@ -98,7 +99,7 @@ export function categorizeLatestMatrimonialProfiles(
     const lastName = (row.member.last_name ?? "").trim();
     const name = `${firstName} ${lastName}`.trim() || "Member";
     const initials = `${firstName[0] ?? ""}${lastName[0] ?? ""}`.toUpperCase() || "M";
-    const photoUrl = (row.photos && row.photos[0]) || row.member.photo_url || null;
+    const photoUrl = resolveMemberPhotoUrl(row.member.photo_url, row.photos);
 
     prepared.push({
       isIndia,

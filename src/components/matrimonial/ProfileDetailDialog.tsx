@@ -3,6 +3,7 @@ import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { InfoChip } from "./InfoChip";
 import { MatrimonialProfile, computeAge, cmToFeetInches } from "./constants";
+import { resolveMemberPhotoUrl } from "@/lib/member-photo";
 import { Heart, Shield, User, MapPin, GraduationCap, Briefcase, Ruler, Scale, UtensilsCrossed, Star, Users, Calendar, Gem, BookOpen, Chrome as Home, UserCheck, Glasses, Car, Globe, Building, BadgeDollarSign, Linkedin, Phone, Crown } from "lucide-react";
 
 export function ProfileDetailDialog({ profile, children }: { profile: MatrimonialProfile; children: React.ReactNode }) {
@@ -10,6 +11,7 @@ export function ProfileDetailDialog({ profile, children }: { profile: Matrimonia
   const age = computeAge(m?.dob ?? null);
   const height = cmToFeetInches(profile.height_cm);
   const prefs = profile.preferences as Record<string, unknown>;
+  const photoSrc = resolveMemberPhotoUrl(m?.photo_url, profile.photos);
 
   return (
     <Dialog>
@@ -17,11 +19,11 @@ export function ProfileDetailDialog({ profile, children }: { profile: Matrimonia
       <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="font-display text-xl flex items-center gap-3">
-            {m?.photo_url ? (
+            {photoSrc ? (
               <img
-                src={m.photo_url}
+                src={photoSrc}
                 alt={`${m?.first_name ?? ""} ${m?.last_name ?? ""}`.trim() || "Member photo"}
-                className="w-14 h-14 rounded-full object-cover shrink-0 border-2 border-border bg-muted"
+                className="w-14 h-14 rounded-full object-cover object-top shrink-0 border-2 border-border bg-muted"
               />
             ) : (
               <div className="w-14 h-14 rounded-full gradient-jewel flex items-center justify-center text-primary-foreground font-bold text-lg shrink-0">

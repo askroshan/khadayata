@@ -21,6 +21,10 @@ import {
 import {
   MatrimonialProfile, computeAge, cmToFeetInches,
 } from "@/components/matrimonial/constants";
+import {
+  resolveMemberPhotoUrl,
+  collectMatrimonialGalleryPhotos,
+} from "@/lib/member-photo";
 
 const COUNTRY_DIAL_CODES: Record<string, string> = {
   usa: "1",
@@ -191,8 +195,8 @@ export default function MatrimonialProfileDetail() {
   const heightDisplay = profile?.height_cm
     ? `${profile.height_cm} cm (${cmToFeetInches(profile.height_cm)})`
     : null;
-  const primaryPhoto = (!imgError && (profile?.photos?.[0] || m?.photo_url)) || null;
-  const allPhotos = (profile?.photos ?? []).filter(Boolean);
+  const primaryPhoto = (!imgError && resolveMemberPhotoUrl(m?.photo_url, profile?.photos)) || null;
+  const allPhotos = collectMatrimonialGalleryPhotos(m?.photo_url, profile?.photos);
   const lastActive = formatLastActive(profile?.updated_at ?? m?.updated_at ?? profile?.created_at);
 
   const allPhones = profile
