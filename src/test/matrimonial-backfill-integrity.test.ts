@@ -80,4 +80,8 @@ describe("matrimonial backfill & relink workflow integrity", () => {
     expect(workflowSrc).toContain("SET photo_url = trim(mp.photos[1])");
     expect(workflowSrc).toContain("ARRAY[trim(m.photo_url)] || COALESCE(mp.photos[2:], ARRAY[]::text[])");
   });
+
+  it("guards matrimonial_profiles relink UPDATE against table-level UNIQUE(member_id)", () => {
+    expect(workflowSrc).toContain("mp_existing.member_id = tr.canon_member_id");
+  });
 });

@@ -165,12 +165,17 @@ jobs:
             JOIN public.members m_dup ON m_dup.id = tr.dup_member_id
             WHERE m_canon.id = tr.canon_member_id;
 
-            -- Re-point matrimonial_profiles to canonical member (single source of truth)
+            -- Re-point matrimonial_profiles to canonical member (single source of truth; skip if table-level UNIQUE(member_id) is occupied by an archived row)
             UPDATE public.matrimonial_profiles mp
             SET member_id = tr.canon_member_id,
                 updated_at = now()
             FROM tmp_relink tr
-            WHERE mp.id = tr.profile_id;
+            WHERE mp.id = tr.profile_id
+              AND NOT EXISTS (
+                SELECT 1 FROM public.matrimonial_profiles mp_existing
+                WHERE mp_existing.member_id = tr.canon_member_id
+                  AND mp_existing.id <> mp.id
+              );
 
             -- Backfill NULL members.chapter_id from matrimonial_profiles.current_city + country (fallback to Global)
             UPDATE public.members m
