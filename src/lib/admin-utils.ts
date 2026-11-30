@@ -12,6 +12,9 @@ export interface AdminMember {
   chapters: { name: string } | null;
 }
 
+export type MemberSortField = "last_sign_in_at" | "created_at";
+export type SortDirection = "asc" | "desc";
+
 export const VALID_ADMIN_TABS = [
   "stats", "members", "chapters", "roles", "events",
   "news-publisher", "moderator", "announcements", "finance",
@@ -97,6 +100,48 @@ export function filterMembers(
   }
 
   return list;
+}
+
+// ─── Sorting & Formatting ────────────────────────────────────────────────────
+
+function parseTimestampMs(iso: string | null | undefined): number | null {
+  if (!iso) return null;
+  const ms = Date.parse(iso);
+  return Number.isNaN(ms) ? null : ms;
+}
+
+/**
+ * Sort members by `last_sign_in_at` or `created_at`, keeping missing/invalid
+ * timestamps at the end (`NULLS LAST`) regardless of sort direction and
+ * preserving input order on equal or tied null values.
+ */
+export function sortMembers<T extends Pick<AdminMember, "id" | "created_at">>(
+  members: T[],
+  field: MemberSortField,
+  direction: SortDirection,
+  lastSignIns?: Record<string, string | null>
+): T[] {
+  return [...members].sort((a, b) => {
+    const aRaw = field === "last_sign_in_at" ? lastSignIns?.[a.id] : a.created_at;
+    const bRaw = field === "last_sign_in_at" ? lastSignIns?.[b.id] : b.created_at;
+    const aMs = parseTimestampMs(aRaw);
+    const bMs = parseTimestampMs(bRaw);
+
+    if (aMs === null && bMs === null) return 0;
+    if (aMs === null) return 1;
+    if (bMs === null) return -1;
+    if (aMs === bMs) return 0;
+
+    return direction === "desc" ? bMs - aMs : aMs - bMs;
+  });
+}
+
+export function formatLastLogin(iso: string | null | undefined, loaded = true): string {
+  const ms = parseTimestampMs(iso);
+  if (ms !== null) {
+    return format(new Date(ms), "dd MMM yyyy, h:mm a");
+  }
+  return loaded ? "Never" : "—";
 }
 
 // ─── Sidebar Shortcuts ───────────────────────────────────────────────────────
@@ -237,21 +282,36 @@ function escapeCsvField(value: string): string {
   return value;
 }
 
-export function buildCsvContent(members: AdminMember[]): string {
-  const header = "Name,Chapter,Verification Level,Onboarding,Joined";
+export function buildCsvContent(
+  members: AdminMember[],
+  lastSignIns?: Record<string, string | null>
+): string {
+  const includeLastLogin = lastSignIns !== undefined;
+  const header = includeLastLogin
+    ? "Name,Chapter,Verification Level,Onboarding,Joined,Last Login"
+    : "Name,Chapter,Verification Level,Onboarding,Joined";
   const rows = members.map((m) => {
     const name = escapeCsvField(`${m.first_name} ${m.last_name}`);
     const chapter = escapeCsvField((m.chapters as { name: string } | null)?.name ?? "");
     const level = `L${m.verification_level} — ${LEVEL_LABELS[m.verification_level] ?? "Unknown"}`;
     const status = m.onboarding_completed ? "Complete" : "Pending";
     const joined = m.created_at ? format(new Date(m.created_at), "yyyy-MM-dd") : "";
-    return [name, chapter, level, status, joined].join(",");
+    if (!includeLastLogin) {
+      return [name, chapter, level, status, joined].join(",");
+    }
+    const rawLastLogin = lastSignIns[m.id];
+    const lastLoginMs = parseTimestampMs(rawLastLogin);
+    const lastLogin = lastLoginMs !== null ? format(new Date(lastLoginMs), "yyyy-MM-dd HH:mm") : "";
+    return [name, chapter, level, status, joined, lastLogin].join(",");
   });
   return [header, ...rows].join("\n");
 }
 
-export function exportFilteredCsv(members: AdminMember[]) {
-  const csv = buildCsvContent(members);
+export function exportFilteredCsv(
+  members: AdminMember[],
+  lastSignIns?: Record<string, string | null>
+) {
+  const csv = buildCsvContent(members, lastSignIns);
   const blob = new Blob([csv], { type: "text/csv" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");

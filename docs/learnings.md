@@ -111,3 +111,11 @@ user correction, or operational gotcha must append an entry here (see
   - `scripts/verify-nowsod.mjs` fails on any rendered `<img>` with `!img.complete || img.naturalWidth === 0` (`broken_image`).
   - `verify-invite-matrimonial.yml` relink merges preserve `COALESCE(NULLIF(m_canon.photo_url, ''), m_dup.photo_url)`.
 - **Regression tests**: `src/test/home-matrimonial-blocks.test.tsx`, `src/test/matrimonial-backfill-integrity.test.ts`.
+
+### 2026-11-30 — Admin Members Last Login Column & `.limit(200)` Truncation Fix
+- **Symptom / Requirement**: Site Admin (`Global Admin`) needed a sortable "Last Login" date column in Admin -> Members with the latest logged-in users shown on top by default, while `Admin.tsx` capped the `members` query at `.limit(200)` ordered by `created_at DESC` — dropping 105 of 150 logged-in members on the 537-member database.
+- **Guardrail**:
+  - Fetch `auth.users.last_sign_in_at` exclusively via the additive `SECURITY DEFINER` RPC `public.get_member_last_sign_in()` (`SET search_path = public, auth`, internal `has_role(auth.uid(), 'Global Admin')` gate, `REVOKE ALL` from `PUBLIC` and `anon`, `GRANT EXECUTE` to `authenticated`) rather than modifying `get_member_emails()`'s return signature.
+  - Do not cap `Admin.tsx`'s `allMembers` query at 200 rows; sort members client-side via `sortMembers()` in `src/lib/admin-utils.ts` with `NULLS LAST` in both ascending and descending directions and stable `0` comparison on ties.
+  - Hide the `Last Login` column and skip the RPC for non-Global Admin roles.
+- **Regression tests**: `src/test/members-last-login.test.tsx`, `src/test/rls-invariants.test.ts`, `src/test/local-db/rls-by-role.test.ts`, `e2e/admin-members-last-login.spec.ts`.

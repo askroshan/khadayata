@@ -12,10 +12,10 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { ChevronUp, ChevronDown, ExternalLink, Search, Download, X, Pencil, UserPlus, ShieldBan, Lock, Clock as Unlock, Trash2, Mail, MailCheck, Send, Upload, FileText, Users, Phone } from "lucide-react";
+import { ChevronUp, ChevronDown, ArrowUpDown, ArrowUp, ArrowDown, ExternalLink, Search, Download, X, Pencil, UserPlus, ShieldBan, Lock, Clock as Unlock, Trash2, Mail, MailCheck, Send, Upload, FileText, Users, Phone } from "lucide-react";
 import { Link } from "react-router-dom";
 import { format } from "date-fns";
-import { LEVEL_LABELS as SHARED_LEVEL_LABELS, exportFilteredCsv, type AdminMember } from "@/lib/admin-utils";
+import { LEVEL_LABELS as SHARED_LEVEL_LABELS, exportFilteredCsv, sortMembers, formatLastLogin, type AdminMember, type MemberSortField, type SortDirection } from "@/lib/admin-utils";
 import { parseEmailsFromText } from "@/lib/bulk-invite-utils";
 
 interface Member {
@@ -62,6 +62,19 @@ export default function MembersTab({
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [page, setPage] = useState(1);
+  const [sortField, setSortField] = useState<MemberSortField>(isGlobalAdmin ? "last_sign_in_at" : "created_at");
+  const [sortDirection, setSortDirection] = useState<SortDirection>("desc");
+  const effectiveSortField: MemberSortField = !isGlobalAdmin && sortField === "last_sign_in_at" ? "created_at" : sortField;
+
+  const handleSort = (field: MemberSortField) => {
+    if (effectiveSortField === field) {
+      setSortDirection((prev) => (prev === "desc" ? "asc" : "desc"));
+    } else {
+      setSortField(field);
+      setSortDirection("desc");
+    }
+    setPage(1);
+  };
   const [editMember, setEditMember] = useState<{
     id: string; first_name: string; last_name: string; chapter_id: string;
     middle_names: string; gender: string; dob: string; birth_place: string;
@@ -125,6 +138,20 @@ export default function MembersTab({
       return map;
     },
     enabled: isGlobalAdmin || !!editMember,
+  });
+
+  const { data: memberLastSignIns, isSuccess: lastSignInsLoaded } = useQuery({
+    queryKey: ["admin-member-last-sign-in"],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc("get_member_last_sign_in");
+      if (error) throw error;
+      const map: Record<string, string | null> = {};
+      (data ?? []).forEach((r: { member_id: string; last_sign_in_at: string | null }) => {
+        map[r.member_id] = r.last_sign_in_at;
+      });
+      return map;
+    },
+    enabled: isGlobalAdmin,
   });
 
   const { data: chapters } = useQuery({
@@ -434,8 +461,8 @@ export default function MembersTab({
       toDate.setHours(23, 59, 59, 999);
       list = list.filter((m) => m.created_at && new Date(m.created_at) <= toDate);
     }
-    return list;
-  }, [members, search, filterLevel, filterStatus, dateFrom, dateTo, memberStatuses, isGlobalAdmin, memberEmails]);
+    return sortMembers(list, effectiveSortField, sortDirection, memberLastSignIns);
+  }, [members, search, filterLevel, filterStatus, dateFrom, dateTo, memberStatuses, isGlobalAdmin, memberEmails, effectiveSortField, sortDirection, memberLastSignIns]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const paginated = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
@@ -780,7 +807,7 @@ export default function MembersTab({
             </Button>
           )}
           <div className="flex gap-2 ml-auto">
-            <Button variant="outline" size="sm" onClick={() => exportFilteredCsv(filtered as AdminMember[])} className="h-9 text-xs">
+            <Button variant="outline" size="sm" onClick={() => exportFilteredCsv(filtered as AdminMember[], isGlobalAdmin ? memberLastSignIns : undefined)} className="h-9 text-xs">
               <Download className="w-3.5 h-3.5 mr-1" /> Export CSV
             </Button>
             {canInvite && (
@@ -815,14 +842,51 @@ export default function MembersTab({
               <table className="w-full text-sm">
                 <thead className="border-b border-border bg-muted/50">
                   <tr>
-                    <th className="p-3 text-left font-medium">Name</th>
-                    {isGlobalAdmin && <th className="p-3 text-left font-medium">Email</th>}
-                    {isGlobalAdmin && <th className="p-3 text-left font-medium">Phone</th>}
-                    <th className="p-3 text-left font-medium">Chapter</th>
-                    <th className="p-3 text-left font-medium">Level</th>
-                    <th className="p-3 text-left font-medium">Joined</th>
-                    <th className="p-3 text-left font-medium">Status</th>
-                    <th className="p-3 text-left font-medium">Actions</th>
+                    <th scope="col" className="p-3 text-left font-medium">Name</th>
+                    {isGlobalAdmin && <th scope="col" className="p-3 text-left font-medium">Email</th>}
+                    {isGlobalAdmin && <th scope="col" className="p-3 text-left font-medium">Phone</th>}
+                    <th scope="col" className="p-3 text-left font-medium">Chapter</th>
+                    <th scope="col" className="p-3 text-left font-medium">Level</th>
+                    <th
+                      scope="col"
+                      className="p-3 text-left font-medium"
+                      aria-sort={effectiveSortField === "created_at" ? (sortDirection === "desc" ? "descending" : "ascending") : "none"}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => handleSort("created_at")}
+                        className="inline-flex items-center gap-1 font-medium hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded px-1 -mx-1 py-1 min-h-[36px]"
+                      >
+                        Joined
+                        {effectiveSortField === "created_at" ? (
+                          sortDirection === "desc" ? <ArrowDown className="w-3.5 h-3.5" aria-hidden="true" /> : <ArrowUp className="w-3.5 h-3.5" aria-hidden="true" />
+                        ) : (
+                          <ArrowUpDown className="w-3.5 h-3.5 opacity-50" aria-hidden="true" />
+                        )}
+                      </button>
+                    </th>
+                    {isGlobalAdmin && (
+                      <th
+                        scope="col"
+                        className="p-3 text-left font-medium"
+                        aria-sort={effectiveSortField === "last_sign_in_at" ? (sortDirection === "desc" ? "descending" : "ascending") : "none"}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => handleSort("last_sign_in_at")}
+                          className="inline-flex items-center gap-1 font-medium hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded px-1 -mx-1 py-1 min-h-[36px]"
+                        >
+                          Last Login
+                          {effectiveSortField === "last_sign_in_at" ? (
+                            sortDirection === "desc" ? <ArrowDown className="w-3.5 h-3.5" aria-hidden="true" /> : <ArrowUp className="w-3.5 h-3.5" aria-hidden="true" />
+                          ) : (
+                            <ArrowUpDown className="w-3.5 h-3.5 opacity-50" aria-hidden="true" />
+                          )}
+                        </button>
+                      </th>
+                    )}
+                    <th scope="col" className="p-3 text-left font-medium">Status</th>
+                    <th scope="col" className="p-3 text-left font-medium">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -863,6 +927,14 @@ export default function MembersTab({
                         <td className="p-3 text-muted-foreground text-xs">
                           {m.created_at ? format(new Date(m.created_at), "dd MMM yyyy") : "—"}
                         </td>
+                        {isGlobalAdmin && (
+                          <td
+                            className="p-3 text-muted-foreground text-xs whitespace-nowrap"
+                            title={memberLastSignIns?.[m.id] ?? undefined}
+                          >
+                            {formatLastLogin(memberLastSignIns?.[m.id], lastSignInsLoaded)}
+                          </td>
+                        )}
                         <td className="p-3">
                           {m.onboarding_completed
                             ? <Badge className="bg-success/20 text-success border-0">Complete</Badge>
@@ -971,7 +1043,7 @@ export default function MembersTab({
                     );
                   })}
                   {!paginated.length && (
-                    <tr><td colSpan={isGlobalAdmin ? 8 : 6} className="p-6 text-center text-muted-foreground">No members found</td></tr>
+                    <tr><td colSpan={isGlobalAdmin ? 9 : 6} className="p-6 text-center text-muted-foreground">No members found</td></tr>
                   )}
                 </tbody>
               </table>

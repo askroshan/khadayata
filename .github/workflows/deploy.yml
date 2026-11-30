@@ -112,4 +112,21 @@ jobs:
           else
             echo "Warning: No self-hosted Supabase functions container found on VPS"
           fi
+
+          # 3. Apply idempotent RPC migration for admin Last Login and reload PostgREST schema cache
+          DB_CONTAINER=$(docker ps --format '{{.Names}}' | grep -E 'supabase[-_]?db' | head -n 1 || true)
+          if [ -n "${DB_CONTAINER}" ]; then
+            echo "Applying idempotent migration 20261130000001_add_get_member_last_sign_in_function.sql to ${DB_CONTAINER}"
+            docker exec -i "${DB_CONTAINER}" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < /opt/khadayataonline/app/supabase/migrations/20261130000001_add_get_member_last_sign_in_function.sql
+            docker exec "${DB_CONTAINER}" psql -U postgres -d postgres -c "NOTIFY pgrst, 'reload schema';"
+            PRIVS=$(docker exec "${DB_CONTAINER}" psql -U postgres -d postgres -tAc "SELECT has_function_privilege('anon', 'public.get_member_last_sign_in()', 'EXECUTE')::text || ',' || has_function_privilege('authenticated', 'public.get_member_last_sign_in()', 'EXECUTE')::text;")
+            echo "get_member_last_sign_in execute privileges (anon,authenticated): ${PRIVS}"
+            if [ "${PRIVS}" != "false,true" ]; then
+              echo "ERROR: Unexpected execute privileges on get_member_last_sign_in(): ${PRIVS}" >&2
+              exit 1
+            fi
+          else
+            echo "ERROR: Could not find self-hosted Supabase db container on VPS" >&2
+            exit 1
+          fi
           EOF

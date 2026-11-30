@@ -4104,6 +4104,13 @@ export type Database = {
           email_confirmed_at: string
         }[]
       }
+      get_member_last_sign_in: {
+        Args: Record<string, never>
+        Returns: {
+          member_id: string
+          last_sign_in_at: string
+        }[]
+      }
       get_member_phones: {
         Args: Record<string, never>
         Returns: {
