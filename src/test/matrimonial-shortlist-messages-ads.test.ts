@@ -34,6 +34,10 @@ describe("Matrimonial Shortlists, Messages & Monthly PDF Ad Pages", () => {
     expect(src).toContain("roshan@khadayataonline.com");
     expect(src).toContain("rinashah075@gmail.com");
     expect(src).toContain("matrimonial_ad_pdfs");
+    expect(src).toContain("DATA_JSON_FILE");
+    expect(src).toContain("OUTPUT_DIR");
+    expect(src).toContain("smtp.acumbamail.com");
+    expect(src).toContain("exif_transpose");
     expect(src).not.toContain("contact_email");
     expect(src).not.toContain('format_field("Email"');
   });
@@ -43,6 +47,11 @@ describe("Matrimonial Shortlists, Messages & Monthly PDF Ad Pages", () => {
     const src = fs.readFileSync(wfPath, "utf8");
 
     expect(src).toContain('cron: "0 6 1 * *"');
+    expect(src).toContain("VPS_SSH_KEY");
+    expect(src).toContain("ACUMBAMAIL_AUTH_TOKEN");
+    expect(src).toContain("EMAILIT_API_KEY");
+    expect(src).toContain("OUTPUT_DIR");
+    expect(src).toContain("actions/upload-artifact@v4");
     expect(src).toContain("scripts/generate_monthly_matrimonial_pdfs.py");
   });
 });

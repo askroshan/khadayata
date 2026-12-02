@@ -147,4 +147,11 @@ user correction, or operational gotcha must append an entry here (see
   - Keep `AvatarUpload` visible on mobile and desktop (`>=44px` touch target), await `onUploadComplete`, default portrait crops to upper-portrait framing (`computeInitialOffset`), and render all member portraits with `object-cover object-top`.
 - **Regression tests**: `src/test/avatar-storage-rls.test.ts`, `src/test/avatar-crop.test.ts`, `src/test/avatar-upload-crop.test.tsx`, `src/test/matrimonial-photo.test.tsx`, `src/test/member-photo-and-completion.test.tsx`, `e2e/matrimonial-photo-update.spec.ts`.
 
+### 2026-12-02 — Monthly Matrimonial PDF Workflow Missing Secrets & Acumbamail Attachment Dispatch
+- **Symptom**: The scheduled December 1st run (`46782197101`) of `Monthly Matrimonial PDFs` failed immediately with `Error: SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required`.
+- **Root cause**: `.github/workflows/monthly-matrimonial-pdfs.yml` referenced unconfigured `secrets.SUPABASE_URL` / `secrets.SUPABASE_SERVICE_ROLE_KEY` instead of querying the self-hosted VPS Postgres container via SSH, and `scripts/generate_monthly_matrimonial_pdfs.py` only dispatched via EmailIT (with no Acumbamail SMTP primary, attachment size batching, EXIF transpose, or artifact upload).
+- **Guardrail**: Export active matrimonial profiles and active ad PDFs from the VPS `supabase-db` container via SSH into `DATA_JSON_FILE` (explicitly omitting candidate emails and excluding `E2E` / suspended / soft-deleted rows), generate the 4 PDFs into `OUTPUT_DIR` (uploaded as a 90-day workflow artifact), and dispatch via Acumbamail SMTP (`smtp.acumbamail.com:587`) primary with EmailIT fallback and automatic per-PDF batching when combined attachments exceed 8 MB.
+- **Regression test**: `src/test/matrimonial-shortlist-messages-ads.test.ts`.
+
+
 

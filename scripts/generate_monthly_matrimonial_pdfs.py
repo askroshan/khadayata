@@ -16,18 +16,23 @@ Ad Pages:
     ordered by `display_order ASC, created_at ASC` and appends them to each PDF.
 
 Delivery:
-  - Emails all generated PDFs as attachments via Emailit API to:
-    roshan@khadayataonline.com, rinashah075@gmail.com
+  - Emails all generated PDFs as attachments (Acumbamail SMTP primary, EmailIT fallback)
+    to: roshan@khadayataonline.com, rinashah075@gmail.com
 """
 
 from __future__ import annotations
 
 import base64
+import json
 import os
+import smtplib
 import sys
 import tempfile
 import time
 from datetime import datetime, timezone
+from email.mime.application import MIMEApplication
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
 from io import BytesIO
 from typing import Any
 
@@ -35,8 +40,9 @@ import pypdf
 import qrcode
 import requests
 from PIL import Image as PilImage
+from PIL import ImageOps
 from PIL.Image import Resampling
-from reportlab.lib.colors import black, blue, white
+from reportlab.lib.colors import black, blue
 from reportlab.lib.enums import TA_CENTER, TA_LEFT
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
@@ -60,8 +66,12 @@ RECIPIENTS = [
     "roshan@khadayataonline.com",
     "rinashah075@gmail.com",
 ]
+ACUMBAMAIL_ME_URL = "https://acumbamail.com/api/1/me/"
+ACUMBAMAIL_SMTP_HOST = "smtp.acumbamail.com"
+ACUMBAMAIL_SMTP_PORT = 587
 EMAILIT_API_URL = "https://api.emailit.com/v2/emails"
 FROM_EMAIL = "KhadayataOnline <noreply@khadayataonline.com>"
+BARE_FROM_EMAIL = "noreply@khadayataonline.com"
 SITE_BASE_URL = os.environ.get("SITE_BASE_URL", "https://khadayataonline.com").rstrip("/")
 CONTACT_INFO = "For corrections/updates please contact: +1-682-432-9400 or write to roshan@khadayataonline.com"
 
@@ -71,6 +81,8 @@ JPEG_QUALITY = 82
 CONTENT_INNER_PADDING = 20
 FOOTER_HORIZONTAL_MARGIN = 0.5 * inch
 FOOTER_VERTICAL_POSITION = 20
+MAX_COMBINED_ATTACHMENT_BYTES = 8 * 1024 * 1024
+PLACEHOLDER_NAME_TOKENS = {"", "member", "pending", "verification"}
 
 
 # ── Classification & Sorting ──────────────────────────────────────────────────
@@ -109,6 +121,16 @@ def compute_age(dob: str | None) -> int | None:
     return None
 
 
+def is_excluded_member(member: dict[str, Any]) -> bool:
+    first = (member.get("first_name") or "").strip().lower()
+    last = (member.get("last_name") or "").strip().lower()
+    if first == "e2e":
+        return True
+    if first in PLACEHOLDER_NAME_TOKENS and last in PLACEHOLDER_NAME_TOKENS:
+        return True
+    return False
+
+
 def categorize_profiles(profiles: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
     """
     Split active matrimonial profiles into the 4 monthly PDF buckets:
@@ -126,9 +148,11 @@ def categorize_profiles(profiles: list[dict[str, Any]]) -> dict[str, list[dict[s
     }
 
     for p in profiles:
-        if p.get("is_deleted"):
+        if p.get("is_deleted") or p.get("suspended"):
             continue
         member = p.get("member") or {}
+        if is_excluded_member(member):
+            continue
         gender = normalize_gender(member.get("gender"))
         if not gender:
             continue
@@ -156,7 +180,15 @@ def categorize_profiles(profiles: list[dict[str, Any]]) -> dict[str, list[dict[s
     return buckets
 
 
-# ── Supabase Data Fetching ────────────────────────────────────────────────────
+# ── Data Loading ──────────────────────────────────────────────────────────────
+
+def load_data_from_json_file(path: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    with open(path, "r", encoding="utf-8") as f:
+        payload = json.load(f)
+    if isinstance(payload, dict):
+        return list(payload.get("profiles") or []), list(payload.get("ad_pdfs") or [])
+    raise ValueError(f"Expected JSON object in {path}")
+
 
 def fetch_supabase_data(supabase_url: str, service_role_key: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     headers = {
@@ -201,7 +233,7 @@ def fetch_optimized_photo(photo_url: str | None) -> BytesIO | None:
             res = requests.get(photo_url, timeout=10)
             if res.status_code != 200:
                 continue
-            pil_img = PilImage.open(BytesIO(res.content))
+            pil_img = ImageOps.exif_transpose(PilImage.open(BytesIO(res.content)))
             if pil_img.mode in ("RGBA", "P"):
                 bg = PilImage.new("RGB", pil_img.size, (255, 255, 255))
                 bg.paste(pil_img, (0, 0), pil_img if pil_img.mode == "RGBA" else None)
@@ -340,7 +372,7 @@ def build_category_pdf(
             format_field("Current State", p.get("current_state")),
             format_field("Current Country", p.get("country")),
             format_field("Birth Country", p.get("birth_country")),
-            format_field("Visa / Citizenship", p.get("visa_status") or p.get("citizenship")),
+            format_field("Visa / Citizenship", p.get("visa_type") or p.get("visa_status") or p.get("citizenship")),
             format_field("Phone", p.get("contact_number")),
             format_field("WhatsApp", p.get("whatsapp_number")),
         ]
@@ -348,11 +380,12 @@ def build_category_pdf(
             if line:
                 left_col.append(Paragraph(line, data_style))
 
+        edu_text = " — ".join(filter(None, [p.get("education_level") or p.get("education"), p.get("education_field")]))
         left_col.append(Paragraph("Education, Career & Lifestyle", sec_style))
         career_fields = [
-            format_field("Education", p.get("education_level") or p.get("education")),
+            format_field("Education", edu_text),
             format_field("Job Title", p.get("position_title") or p.get("occupation")),
-            format_field("Company", p.get("company")),
+            format_field("Company", p.get("business_name") or p.get("company")),
             format_field("Employment Type", p.get("employment_type")),
             format_field("Height", f"{p.get('height_cm')} cm" if p.get("height_cm") else None),
             format_field("Diet", p.get("diet")),
@@ -443,9 +476,82 @@ def add_pagination(pdf_path: str) -> None:
     os.replace(tmp_path, pdf_path)
 
 
-def send_pdfs_via_emailit(emailit_api_key: str, pdf_files: list[tuple[str, str]], counts: dict[str, int]) -> None:
+# ── Email Delivery (Acumbamail SMTP Primary + EmailIT Fallback) ───────────────
+
+def resolve_acumbamail_smtp_user(acumbamail_token: str) -> str:
+    res = requests.post(
+        ACUMBAMAIL_ME_URL,
+        data={"auth_token": acumbamail_token, "response_type": "json"},
+        timeout=15,
+    )
+    res.raise_for_status()
+    data = res.json()
+    email = (data.get("email") or "").strip()
+    if not email:
+        raise RuntimeError(f"Acumbamail /me/ did not return account email: {data}")
+    return email
+
+
+def build_email_summary_html(
+    date_human: str,
+    counts: dict[str, int],
+    batch_files: list[tuple[str, str]],
+    batch_index: int,
+    total_batches: int,
+) -> str:
+    part_note = f" (Part {batch_index} of {total_batches})" if total_batches > 1 else ""
+    attached_list = "".join(f"<li>{esc(name)}</li>" for name, _ in batch_files)
+    return (
+        f"<h2>KhadayataOnline Monthly Matrimonial PDFs — {esc(date_human)}{esc(part_note)}</h2>"
+        "<p>Please find attached the auto-generated monthly matrimonial directories (candidate emails excluded):</p>"
+        "<ul>"
+        f"<li><strong>NRI Boys</strong>: {counts['nri-boys']} profiles</li>"
+        f"<li><strong>NRI Girls</strong>: {counts['nri-girls']} profiles</li>"
+        f"<li><strong>India Boys</strong>: {counts['india-boys']} profiles</li>"
+        f"<li><strong>India Girls</strong>: {counts['india-girls']} profiles</li>"
+        "</ul>"
+        f"<p><strong>Attached in this email:</strong></p><ul>{attached_list}</ul>"
+    )
+
+
+def send_batch_via_acumbamail_smtp(
+    acumbamail_token: str,
+    recipients: list[str],
+    subject: str,
+    html: str,
+    batch_files: list[tuple[str, str]],
+) -> None:
+    smtp_user = resolve_acumbamail_smtp_user(acumbamail_token)
+    msg = MIMEMultipart()
+    msg["From"] = FROM_EMAIL
+    msg["To"] = ", ".join(recipients)
+    msg["Reply-To"] = BARE_FROM_EMAIL
+    msg["Subject"] = subject
+    msg.attach(MIMEText(html, "html", "utf-8"))
+
+    for filename, path in batch_files:
+        with open(path, "rb") as f:
+            part = MIMEApplication(f.read(), _subtype="pdf")
+        part.add_header("Content-Disposition", "attachment", filename=filename)
+        msg.attach(part)
+
+    with smtplib.SMTP(ACUMBAMAIL_SMTP_HOST, ACUMBAMAIL_SMTP_PORT, timeout=60) as server:
+        server.ehlo()
+        server.starttls()
+        server.ehlo()
+        server.login(smtp_user, acumbamail_token)
+        server.sendmail(BARE_FROM_EMAIL, recipients, msg.as_string())
+
+
+def send_batch_via_emailit(
+    emailit_api_key: str,
+    recipients: list[str],
+    subject: str,
+    html: str,
+    batch_files: list[tuple[str, str]],
+) -> None:
     attachments = []
-    for filename, path in pdf_files:
+    for filename, path in batch_files:
         with open(path, "rb") as f:
             encoded = base64.b64encode(f.read()).decode("ascii")
         attachments.append({
@@ -454,22 +560,10 @@ def send_pdfs_via_emailit(emailit_api_key: str, pdf_files: list[tuple[str, str]]
             "content_type": "application/pdf",
         })
 
-    date_human = datetime.now(timezone.utc).strftime("%B %Y")
-    html = (
-        f"<h2>KhadayataOnline Monthly Matrimonial PDFs — {date_human}</h2>"
-        "<p>Please find attached the auto-generated monthly matrimonial directories (candidate emails excluded):</p>"
-        "<ul>"
-        f"<li><strong>NRI Boys</strong>: {counts['nri-boys']} profiles</li>"
-        f"<li><strong>NRI Girls</strong>: {counts['nri-girls']} profiles</li>"
-        f"<li><strong>India Boys</strong>: {counts['india-boys']} profiles</li>"
-        f"<li><strong>India Girls</strong>: {counts['india-girls']} profiles</li>"
-        "</ul>"
-    )
-
     payload = {
         "from": FROM_EMAIL,
-        "to": RECIPIENTS,
-        "subject": f"KhadayataOnline Monthly Matrimonial PDFs — {date_human}",
+        "to": recipients,
+        "subject": subject,
         "html": html,
         "attachments": attachments,
     }
@@ -481,28 +575,96 @@ def send_pdfs_via_emailit(emailit_api_key: str, pdf_files: list[tuple[str, str]]
             "Content-Type": "application/json",
         },
         json=payload,
-        timeout=60,
+        timeout=90,
     )
     if not res.ok:
         raise RuntimeError(f"Emailit API error ({res.status_code}): {res.text}")
-    print(f"Sent {len(attachments)} PDFs to {', '.join(RECIPIENTS)}")
+
+
+def chunk_attachments_by_size(
+    pdf_files: list[tuple[str, str]],
+    max_bytes: int = MAX_COMBINED_ATTACHMENT_BYTES,
+) -> list[list[tuple[str, str]]]:
+    total_size = sum(os.path.getsize(path) for _, path in pdf_files)
+    if total_size <= max_bytes:
+        return [pdf_files]
+    return [[item] for item in pdf_files]
+
+
+def dispatch_pdfs(
+    acumbamail_token: str,
+    emailit_api_key: str,
+    pdf_files: list[tuple[str, str]],
+    counts: dict[str, int],
+    recipients: list[str],
+) -> None:
+    date_human = datetime.now(timezone.utc).strftime("%B %Y")
+    batches = chunk_attachments_by_size(pdf_files)
+    total_batches = len(batches)
+
+    for idx, batch_files in enumerate(batches, start=1):
+        suffix = f" (Part {idx}/{total_batches} — {batch_files[0][0]})" if total_batches > 1 else ""
+        subject = f"KhadayataOnline Monthly Matrimonial PDFs — {date_human}{suffix}"
+        html = build_email_summary_html(date_human, counts, batch_files, idx, total_batches)
+        names = ", ".join(name for name, _ in batch_files)
+
+        acumba_err: Exception | None = None
+        if acumbamail_token:
+            try:
+                send_batch_via_acumbamail_smtp(acumbamail_token, recipients, subject, html, batch_files)
+                print(f"Sent batch {idx}/{total_batches} ({names}) via Acumbamail SMTP to {', '.join(recipients)}")
+                continue
+            except Exception as exc:
+                acumba_err = exc
+                print(f"Warning: Acumbamail SMTP failed for batch {idx}/{total_batches}: {exc}")
+
+        if emailit_api_key:
+            try:
+                send_batch_via_emailit(emailit_api_key, recipients, subject, html, batch_files)
+                print(f"Sent batch {idx}/{total_batches} ({names}) via EmailIT fallback to {', '.join(recipients)}")
+                continue
+            except Exception as exc:
+                raise RuntimeError(
+                    f"Both Acumbamail SMTP ({acumba_err}) and EmailIT ({exc}) failed for {names}"
+                ) from exc
+
+        raise RuntimeError(f"Email dispatch failed for {names}: {acumba_err or 'no provider credentials'}")
 
 
 def main() -> int:
+    data_json_file = os.environ.get("DATA_JSON_FILE", "").strip()
     supabase_url = os.environ.get("SUPABASE_URL", "").strip()
     service_role_key = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+    acumbamail_token = os.environ.get("ACUMBAMAIL_AUTH_TOKEN", "").strip()
     emailit_key = os.environ.get("EMAILIT_API_KEY", "").strip()
+    output_dir_env = os.environ.get("OUTPUT_DIR", "").strip()
+    recipients_override = os.environ.get("RECIPIENTS_OVERRIDE", "").strip()
     dry_run = os.environ.get("DRY_RUN", "").lower() in {"1", "true", "yes"}
 
-    if not supabase_url or not service_role_key:
-        print("Error: SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required.", file=sys.stderr)
+    recipients = (
+        [r.strip() for r in recipients_override.split(",") if r.strip()]
+        if recipients_override
+        else list(RECIPIENTS)
+    )
+
+    if data_json_file:
+        profiles, ad_pdf_rows = load_data_from_json_file(data_json_file)
+    elif supabase_url and service_role_key:
+        profiles, ad_pdf_rows = fetch_supabase_data(supabase_url, service_role_key)
+    else:
+        print(
+            "Error: Either DATA_JSON_FILE or (SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY) are required.",
+            file=sys.stderr,
+        )
         return 1
 
     date_str = datetime.now(timezone.utc).strftime("%Y%m%d")
-    profiles, ad_pdf_rows = fetch_supabase_data(supabase_url, service_role_key)
     buckets = categorize_profiles(profiles)
 
     with tempfile.TemporaryDirectory() as tmpdir:
+        out_dir = output_dir_env or tmpdir
+        os.makedirs(out_dir, exist_ok=True)
+
         # Download active A4 ad PDFs
         ad_pdf_paths: list[str] = []
         for idx, ad in enumerate(ad_pdf_rows):
@@ -528,21 +690,22 @@ def main() -> int:
 
         generated: list[tuple[str, str]] = []
         for key, filename, title in specs:
-            out_path = os.path.join(tmpdir, filename)
+            out_path = os.path.join(out_dir, filename)
             build_category_pdf(title, buckets[key], out_path, ad_pdf_paths)
+            size_mb = os.path.getsize(out_path) / (1024 * 1024)
             generated.append((filename, out_path))
-            print(f"Generated {filename} ({len(buckets[key])} profiles, {len(ad_pdf_paths)} ad PDFs)")
+            print(f"Generated {filename} ({len(buckets[key])} profiles, {len(ad_pdf_paths)} ad PDFs, {size_mb:.2f} MB)")
 
         counts = {k: len(v) for k, v in buckets.items()}
         if dry_run:
             print("DRY_RUN enabled — skipping email dispatch.")
             return 0
 
-        if not emailit_key:
-            print("Error: EMAILIT_API_KEY is required to send emails.", file=sys.stderr)
+        if not acumbamail_token and not emailit_key:
+            print("Error: ACUMBAMAIL_AUTH_TOKEN or EMAILIT_API_KEY is required to send emails.", file=sys.stderr)
             return 1
 
-        send_pdfs_via_emailit(emailit_key, generated, counts)
+        dispatch_pdfs(acumbamail_token, emailit_key, generated, counts, recipients)
 
     return 0
 

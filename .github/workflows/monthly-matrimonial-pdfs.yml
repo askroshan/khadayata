@@ -10,6 +10,10 @@ on:
         description: "Generate PDFs without emailing (true/false)"
         required: false
         default: "false"
+        type: choice
+        options:
+          - "false"
+          - "true"
 
 jobs:
   generate-and-email-pdfs:
@@ -17,6 +21,94 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Configure SSH
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -p "${{ secrets.VPS_SSH_PORT }}" -H "${{ secrets.VPS_HOST }}" >> ~/.ssh/known_hosts
+
+      - name: Export active matrimonial profiles & ad PDFs from production Postgres
+        run: |
+          ssh -i ~/.ssh/deploy_key -p "${{ secrets.VPS_SSH_PORT }}" "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}" bash -s <<'EOF' > /tmp/matrimonial_pdf_data.json
+          set -euo pipefail
+          DB_CONTAINER=$(docker ps --format '{{.Names}}' | grep -E 'supabase[-_]?db' | head -n 1 || true)
+          if [ -z "${DB_CONTAINER}" ]; then
+            echo "ERROR: Could not find self-hosted Supabase db container" >&2
+            exit 1
+          fi
+          docker exec "${DB_CONTAINER}" psql -U postgres -d postgres -t -A -c "
+            SELECT json_build_object(
+              'profiles', COALESCE((
+                SELECT json_agg(row_to_json(p_row))
+                FROM (
+                  SELECT
+                    mp.id,
+                    mp.member_id,
+                    mp.external_profile_id,
+                    mp.about,
+                    mp.height_cm,
+                    mp.diet,
+                    mp.marital_status,
+                    mp.manglik,
+                    mp.gotra,
+                    mp.ekda,
+                    mp.current_city,
+                    mp.current_state,
+                    mp.country,
+                    mp.birth_country,
+                    mp.citizenship,
+                    mp.visa_type,
+                    mp.education_level,
+                    mp.education_field,
+                    mp.position_title,
+                    mp.business_name,
+                    mp.employment_type,
+                    mp.smoking_habits,
+                    mp.drinking_habits,
+                    mp.father_name,
+                    mp.father_occupation,
+                    mp.mother_name,
+                    mp.mother_occupation,
+                    mp.brothers_count,
+                    mp.sisters_count,
+                    mp.partner_preferences_summary,
+                    mp.contact_number,
+                    mp.whatsapp_number,
+                    mp.photos,
+                    mp.is_deleted,
+                    mp.suspended,
+                    json_build_object(
+                      'id', m.id,
+                      'global_id', m.global_id,
+                      'first_name', m.first_name,
+                      'last_name', m.last_name,
+                      'gender', m.gender,
+                      'dob', m.dob,
+                      'photo_url', m.photo_url,
+                      'social_links', m.social_links
+                    ) AS member
+                  FROM public.matrimonial_profiles mp
+                  JOIN public.members m ON m.id = mp.member_id
+                  WHERE mp.is_deleted = false
+                    AND mp.deleted_at IS NULL
+                    AND COALESCE(mp.suspended, false) = false
+                    AND lower(trim(COALESCE(m.first_name, ''))) <> 'e2e'
+                ) p_row
+              ), '[]'::json),
+              'ad_pdfs', COALESCE((
+                SELECT json_agg(row_to_json(ad_row) ORDER BY ad_row.display_order ASC, ad_row.created_at ASC)
+                FROM (
+                  SELECT id, title, file_url, display_order, created_at
+                  FROM public.matrimonial_ad_pdfs
+                  WHERE is_active = true
+                ) ad_row
+              ), '[]'::json)
+            )::text;
+          "
+          EOF
+          python3 -c 'import json; d=json.load(open("/tmp/matrimonial_pdf_data.json")); print(f"Exported {len(d[\"profiles\"])} profiles, {len(d[\"ad_pdfs\"])} active ad PDFs")'
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -28,9 +120,19 @@ jobs:
 
       - name: Generate and email monthly matrimonial PDFs
         env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          DATA_JSON_FILE: /tmp/matrimonial_pdf_data.json
+          OUTPUT_DIR: generated-pdfs
+          ACUMBAMAIL_AUTH_TOKEN: ${{ secrets.ACUMBAMAIL_AUTH_TOKEN }}
           EMAILIT_API_KEY: ${{ secrets.EMAILIT_API_KEY }}
           SITE_BASE_URL: https://khadayataonline.com
           DRY_RUN: ${{ github.event.inputs.dry_run || 'false' }}
         run: python scripts/generate_monthly_matrimonial_pdfs.py
+
+      - name: Upload generated PDFs as workflow artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: monthly-matrimonial-pdfs-${{ github.run_id }}
+          path: generated-pdfs/*.pdf
+          if-no-files-found: ignore
+          retention-days: 90
