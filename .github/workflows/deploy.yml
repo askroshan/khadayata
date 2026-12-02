@@ -122,7 +122,15 @@ jobs:
             docker exec -i "${DB_CONTAINER}" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < /opt/khadayataonline/app/supabase/migrations/20261130000001_add_get_member_last_sign_in_function.sql
             echo "Applying idempotent migration 20261130120000_fix_avatar_and_matrimonial_storage_rls.sql to ${DB_CONTAINER}"
             docker exec -i "${DB_CONTAINER}" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < /opt/khadayataonline/app/supabase/migrations/20261130120000_fix_avatar_and_matrimonial_storage_rls.sql
+            echo "Applying idempotent migration 20261202000001_single_source_of_truth_member_names.sql to ${DB_CONTAINER}"
+            docker exec -i "${DB_CONTAINER}" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < /opt/khadayataonline/app/supabase/migrations/20261202000001_single_source_of_truth_member_names.sql
             docker exec "${DB_CONTAINER}" psql -U postgres -d postgres -c "NOTIFY pgrst, 'reload schema';"
+            MEMBER_STUBS=$(docker exec "${DB_CONTAINER}" psql -U postgres -d postgres -tAc "SELECT count(*) FROM public.members WHERE onboarding_completed = false AND lower(btrim(first_name)) = 'member' AND lower(btrim(last_name)) = 'member';")
+            echo "Remaining non-onboarded Member Member rows: ${MEMBER_STUBS}"
+            if [ "${MEMBER_STUBS}" -ne 0 ]; then
+              echo "ERROR: Expected 0 non-onboarded Member Member rows, got ${MEMBER_STUBS}" >&2
+              exit 1
+            fi
             AVATAR_POLICIES=$(docker exec "${DB_CONTAINER}" psql -U postgres -d postgres -tAc "SELECT count(*) FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects' AND policyname IN ('Users can view own avatar', 'Users can upload own avatar', 'Users can update own avatar', 'Users can delete own avatar');")
             echo "Avatars owner-scoped storage policies count: ${AVATAR_POLICIES}"
             if [ "${AVATAR_POLICIES}" -ne 4 ]; then

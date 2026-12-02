@@ -17,6 +17,7 @@ import { Link } from "react-router-dom";
 import { format } from "date-fns";
 import { LEVEL_LABELS as SHARED_LEVEL_LABELS, exportFilteredCsv, sortMembers, formatLastLogin, type AdminMember, type MemberSortField, type SortDirection } from "@/lib/admin-utils";
 import { parseEmailsFromText } from "@/lib/bulk-invite-utils";
+import { cleanMemberNameParts, formatMemberName } from "@/lib/member-name";
 
 interface Member {
   id: string;
@@ -415,6 +416,7 @@ export default function MembersTab({
   });
 
   const loadFullMemberForEdit = async (memberId: string, firstName: string, lastName: string, chapterId: string) => {
+    const cleaned = cleanMemberNameParts({ first_name: firstName, last_name: lastName });
     const { data } = await supabase
       .from("members")
       .select("middle_names, gender, dob, birth_place, ekda, kuldevi")
@@ -422,8 +424,8 @@ export default function MembersTab({
       .maybeSingle();
     setEditMember({
       id: memberId,
-      first_name: firstName,
-      last_name: lastName,
+      first_name: cleaned.firstName,
+      last_name: cleaned.lastName,
       chapter_id: chapterId,
       middle_names: (data?.middle_names as string) ?? "",
       gender: (data?.gender as string) ?? "",
@@ -440,6 +442,7 @@ export default function MembersTab({
     if (search.trim()) {
       const q = search.toLowerCase();
       list = list.filter((m) =>
+        formatMemberName(m, { fallback: "Pending Onboarding" }).toLowerCase().includes(q) ||
         `${m.first_name} ${m.last_name}`.toLowerCase().includes(q) ||
         (m.chapters as { name: string } | null)?.name?.toLowerCase().includes(q) ||
         (isGlobalAdmin && memberEmails?.[m.id]?.email?.toLowerCase().includes(q))
@@ -699,12 +702,13 @@ export default function MembersTab({
         {actionOpen && (() => {
           const m = members?.find(mem => mem.id === actionOpen);
           if (!m) return null;
+          const displayName = formatMemberName(m, { fallback: "Pending Onboarding" });
           const status = memberStatuses?.[m.id];
           const isSuspended = status?.suspended ?? false;
           const isBlocked = status?.blocked ?? false;
           return (
             <div className="space-y-2">
-              <p className="text-sm font-medium">{m.first_name} {m.last_name}</p>
+              <p className="text-sm font-medium">{displayName}</p>
               <div className="flex flex-wrap gap-1">
                 {getMemberStatusBadge(m.id)}
               </div>
@@ -720,7 +724,7 @@ export default function MembersTab({
                 ) : (
                   <Button
                     variant="outline" className="w-full justify-start gap-2 text-amber-700"
-                    onClick={() => { setSuspendTarget({ id: m.id, name: `${m.first_name} ${m.last_name}` }); setActionOpen(null); }}
+                    onClick={() => { setSuspendTarget({ id: m.id, name: displayName }); setActionOpen(null); }}
                   >
                     <Lock className="w-4 h-4" /> Suspend Member
                   </Button>
@@ -736,7 +740,7 @@ export default function MembersTab({
                 ) : (
                   <Button
                     variant="outline" className="w-full justify-start gap-2 text-red-700"
-                    onClick={() => { setBlockTarget({ id: m.id, name: `${m.first_name} ${m.last_name}` }); setActionOpen(null); }}
+                    onClick={() => { setBlockTarget({ id: m.id, name: displayName }); setActionOpen(null); }}
                   >
                     <ShieldBan className="w-4 h-4" /> Block Member
                   </Button>
@@ -744,7 +748,7 @@ export default function MembersTab({
                 {isGlobalAdmin && (
                 <Button
                   variant="outline" className="w-full justify-start gap-2 text-destructive"
-                  onClick={() => { setDeleteTarget({ id: m.id, name: `${m.first_name} ${m.last_name}` }); setActionOpen(null); }}
+                  onClick={() => { setDeleteTarget({ id: m.id, name: displayName }); setActionOpen(null); }}
                 >
                   <Trash2 className="w-4 h-4" /> Delete Permanently
                 </Button>
@@ -897,7 +901,7 @@ export default function MembersTab({
                       <tr key={m.id} className={`border-b border-border last:border-0 hover:bg-muted/30 ${!inScope ? "opacity-60" : ""} ${status?.blocked ? "bg-red-50/50" : status?.suspended ? "bg-amber-50/50" : ""}`}>
                         <td className="p-3 font-medium">
                           <div className="flex items-center gap-2">
-                            {m.first_name} {m.last_name}
+                            {formatMemberName(m, { fallback: "Pending Onboarding" })}
                             {getMemberStatusBadge(m.id)}
                           </div>
                         </td>
@@ -992,7 +996,8 @@ export default function MembersTab({
                                     if (isGlobalAdmin) {
                                       loadFullMemberForEdit(m.id, m.first_name, m.last_name, m.chapter_id ?? "");
                                     } else {
-                                      setEditMember({ id: m.id, first_name: m.first_name, last_name: m.last_name, chapter_id: m.chapter_id ?? "", middle_names: "", gender: "", dob: "", birth_place: "", ekda: "", kuldevi: "" });
+                                      const cleaned = cleanMemberNameParts(m);
+                                      setEditMember({ id: m.id, first_name: cleaned.firstName, last_name: cleaned.lastName, chapter_id: m.chapter_id ?? "", middle_names: "", gender: "", dob: "", birth_place: "", ekda: "", kuldevi: "" });
                                     }
                                   }}
                                 >

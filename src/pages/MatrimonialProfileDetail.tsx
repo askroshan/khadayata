@@ -31,6 +31,7 @@ import {
   removeMemberMatrimonialGalleryPhoto,
 } from "@/lib/member-photo-sync";
 import { safeErrorMessage } from "@/lib/error-utils";
+import { formatMemberName } from "@/lib/member-name";
 
 const COUNTRY_DIAL_CODES: Record<string, string> = {
   usa: "1",
@@ -250,10 +251,8 @@ export default function MatrimonialProfileDetail() {
         template: "matrimonial_interest",
         to: profile.contact_email,
         vars: {
-          name: m?.first_name ?? "Member",
-          from_name: user?.user_metadata?.first_name
-            ? `${user.user_metadata.first_name} ${user.user_metadata.last_name ?? ""}`.trim()
-            : "A KhadayataOnline Member",
+          name: formatMemberName(m, { fallback: "Member" }),
+          from_name: formatMemberName(member, { fallback: "A KhadayataOnline Member" }),
           message: messageBody.trim(),
         },
       },

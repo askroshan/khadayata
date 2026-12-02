@@ -13,6 +13,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, Dialog
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { useState } from "react";
 import { useToast } from "@/hooks/use-toast";
+import { formatMemberName, hasRealMemberName } from "@/lib/member-name";
 
 interface VerificationDashboardProps {
   myChapterId: string | null;
@@ -282,6 +283,11 @@ export default function VerificationDashboard({
               {pendingMembers!.map((m) => {
                 const emailInfo = pendingMemberEmails?.[m.id];
                 const isSelected = selectedPending.has(m.id);
+                const unnamed = !hasRealMemberName(m);
+                const displayName = formatMemberName(m, {
+                  email: isGlobalAdmin ? emailInfo?.email : undefined,
+                  fallback: "Pending Onboarding",
+                });
                 return (
                   <div key={m.id} className={`flex items-center justify-between py-1.5 border-b border-border last:border-0 gap-2 ${isSelected ? "bg-amber-50/50 rounded" : ""}`}>
                     <div className="flex items-center gap-2 min-w-0">
@@ -299,7 +305,7 @@ export default function VerificationDashboard({
                         />
                       )}
                       <div className="min-w-0">
-                        <span className="text-sm font-medium">{m.first_name} {m.last_name}</span>
+                        <span className="text-sm font-medium">{displayName}</span>
                         <span className="ml-2 text-xs text-muted-foreground">L{m.verification_level}</span>
                         {isGlobalAdmin && emailInfo && (
                           <div className="flex items-center gap-1 mt-0.5">
@@ -307,7 +313,9 @@ export default function VerificationDashboard({
                               ? <MailCheck className="w-3 h-3 text-emerald-600 shrink-0" />
                               : <Mail className="w-3 h-3 text-amber-500 shrink-0" />
                             }
-                            <span className="text-xs text-muted-foreground truncate max-w-[200px]">{emailInfo.email}</span>
+                            <span className="text-xs text-muted-foreground truncate max-w-[200px]">
+                              {unnamed ? "Name pending onboarding" : emailInfo.email}
+                            </span>
                           </div>
                         )}
                       </div>
@@ -350,11 +358,12 @@ export default function VerificationDashboard({
           <CardContent className="p-4 pt-0 space-y-1">
             {pendingVerifications!.map((r) => {
               const m = r.members as { first_name: string; last_name: string; verification_level: number } | null;
+              const requesterName = formatMemberName(m, { fallback: "Pending Onboarding" });
               return (
                 <div key={r.id} className="flex items-center justify-between py-2 border-b border-border last:border-0 gap-3">
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                      <span className="text-sm font-medium">{m?.first_name} {m?.last_name}</span>
+                      <span className="text-sm font-medium">{requesterName}</span>
                       <span className="text-xs text-muted-foreground">L{m?.verification_level ?? 0} → L{r.requested_level}</span>
                     </div>
                     {r.notes && <p className="text-xs text-muted-foreground truncate max-w-[250px] mt-0.5">{r.notes}</p>}
@@ -378,7 +387,7 @@ export default function VerificationDashboard({
                         <DialogHeader>
                           <DialogTitle>Verification Decision</DialogTitle>
                           <DialogDescription>
-                            Review {m?.first_name} {m?.last_name}'s request for L{r.requested_level} verification.
+                            Review {requesterName}'s request for L{r.requested_level} verification.
                           </DialogDescription>
                         </DialogHeader>
                         <div className="space-y-3">
@@ -470,7 +479,7 @@ export default function VerificationDashboard({
               const m = p.members as { first_name: string; last_name: string } | null;
               return (
                 <div key={p.id} className="flex items-center justify-between py-1.5 border-b border-border last:border-0">
-                  <span className="text-sm font-medium">{m?.first_name} {m?.last_name}</span>
+                  <span className="text-sm font-medium">{formatMemberName(m, { fallback: "Pending Onboarding" })}</span>
                   <span className="text-xs text-muted-foreground">{new Date(p.created_at).toLocaleDateString()}</span>
                 </div>
               );

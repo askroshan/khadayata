@@ -153,5 +153,17 @@ user correction, or operational gotcha must append an entry here (see
 - **Guardrail**: Export active matrimonial profiles and active ad PDFs from the VPS `supabase-db` container via SSH into `DATA_JSON_FILE` (explicitly omitting candidate emails and excluding `E2E` / suspended / soft-deleted rows), generate the 4 PDFs into `OUTPUT_DIR` (uploaded as a 90-day workflow artifact), use `pypdf.PdfWriter(clone_from=...)` in `add_pagination` (required by `pypdf` 7+), and dispatch via Acumbamail SMTP (`smtp.acumbamail.com:587`) primary with EmailIT fallback and automatic per-PDF batching when combined attachments exceed 8 MB.
 - **Regression test**: `src/test/matrimonial-shortlist-messages-ads.test.ts`.
 
+### 2026-12-02 — Admin Verification "Member Member" Names & Single Source of Truth (`public.members`)
+- **Symptom**: `https://khadayataonline.com/admin?tab=verification` (Pending Member Onboarding) showed `Member Member` in the first and last name display.
+- **Root cause**:
+  1. `supabase/functions/bulk-invite/index.ts` defaulted unnamed bulk invites to `first_name = "Member"` and hardcoded `last_name = "Member"`, and `ensureMemberRow` unconditionally overwrote existing `public.members` rows with those placeholder strings; `supabase/functions/invite-member/index.ts` also defaulted blank `last_name` to `"Member"`.
+  2. `first_name_not_empty` / `last_name_not_empty` CHECK constraints forced `handle_new_user()` and invite functions to write fake placeholder strings (`'Pending'` / `'Verification'`, `'Member'` / `'Member'`) on non-onboarded rows.
+  3. The Nov 29 backfill only repaired `matrimonial_profiles`-linked rows, while `VerificationDashboard.tsx` and `MembersTab.tsx` rendered `{m.first_name} {m.last_name}` raw, and `MatrimonialProfileDetail.tsx` read `user.user_metadata.first_name` instead of canonical `public.members`.
+- **Guardrail**:
+  - `public.members` (`first_name`, `last_name`) is the single source of truth for member names. Never persist `"Member"`, `"Pending"`, or `"Verification"` into `public.members` or `auth.users.raw_user_meta_data` (enforced via `supabase/functions/bulk-invite/name-utils.ts` and relaxed `onboarding_completed = false` CHECK constraints + updated `handle_new_user()` in `supabase/migrations/20261202000001_single_source_of_truth_member_names.sql`).
+  - Never overwrite an existing non-placeholder `public.members` name on re-invite.
+  - Format all member names in admin and member UI through `formatMemberName` / `cleanMemberNameParts` / `getMemberInitials` (`src/lib/member-name.ts`), displaying email or `"Pending Onboarding"` for unnamed pending accounts and opening edit dialogs with blank name inputs.
+- **Regression tests**: `src/test/member-name.test.ts`, `src/test/verification-dashboard-names.test.tsx` (100% statement/branch/function/line coverage on `src/lib/member-name.ts` and `supabase/functions/bulk-invite/name-utils.ts`).
+
 
 

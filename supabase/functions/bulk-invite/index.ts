@@ -1,5 +1,11 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
+import {
+  buildInviteAuthMetadata,
+  buildInviteMemberPatch,
+  isStubMemberRow,
+  pickInviteGreetingName,
+} from "./name-utils.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -97,7 +103,6 @@ Deno.serve(async (req: Request) => {
     }
 
     const inviterName = [callerMember.first_name, callerMember.last_name].filter(Boolean).join(" ") || "The Admin";
-    const inviteFirstName = first_name?.trim() || "Member";
 
     // Resolve chapter name for email
     let chapterName = "";
@@ -130,9 +135,9 @@ Deno.serve(async (req: Request) => {
 
       try {
         // Skip if already registered and fully onboarded
+        let existingMemberRow: { onboarding_completed?: boolean | null; first_name?: string | null; last_name?: string | null } | null = null;
         if (existingEmailSet.has(email)) {
           // Check if member is fully onboarded
-          const { data: existingUser } = await adminClient.auth.admin.listUsers({ perPage: 1 });
           const user = (existingUsers?.users ?? []).find(
             (u: { email?: string }) => (u.email ?? "").toLowerCase() === email
           );
@@ -143,8 +148,9 @@ Deno.serve(async (req: Request) => {
               .select("onboarding_completed, first_name, last_name")
               .eq("user_id", user.id)
               .maybeSingle();
+            existingMemberRow = memberRow;
 
-            const isStub = memberRow?.first_name === "Pending" && memberRow?.last_name === "Verification";
+            const isStub = isStubMemberRow(memberRow);
 
             if (memberRow && !isStub && memberRow.onboarding_completed === true) {
               skipped++;
@@ -153,13 +159,12 @@ Deno.serve(async (req: Request) => {
           }
         }
 
+        const inviteMeta = buildInviteAuthMetadata(first_name);
         // Generate invite link
         const { data: linkData, error: linkErr } = await adminClient.auth.admin.generateLink({
           type: "invite",
           email,
-          options: {
-            data: { first_name: inviteFirstName, last_name: "Member" },
-          },
+          options: Object.keys(inviteMeta).length > 0 ? { data: inviteMeta } : undefined,
         });
 
         if (linkErr || !linkData?.properties?.action_link || !linkData?.user) {
@@ -173,20 +178,28 @@ Deno.serve(async (req: Request) => {
             failed++;
             continue;
           }
-          // Update member row if needed
-          await ensureMemberRow(adminClient, linkData?.user?.id ?? mlData.user?.id ?? "", inviteFirstName, "Member", targetChapterId);
+          // Update member row if needed without overwriting existing real names
+          const persistedMember = await ensureMemberRow(
+            adminClient,
+            linkData?.user?.id ?? mlData.user?.id ?? "",
+            first_name ?? "",
+            "",
+            targetChapterId,
+          );
+          const greetingName = pickInviteGreetingName(persistedMember ?? existingMemberRow, first_name);
           // Send email
-          const emailOk = await sendInviteEmail(email, inviteFirstName, inviterName, chapterName, mlData.properties.action_link);
+          const emailOk = await sendInviteEmail(email, greetingName, inviterName, chapterName, mlData.properties.action_link);
           if (!emailOk) { failed++; errors.push(`${email}: email send failed`); continue; }
           sent++;
           continue;
         }
 
-        // Ensure member row exists
-        await ensureMemberRow(adminClient, linkData.user.id, inviteFirstName, "Member", targetChapterId);
+        // Ensure member row exists without writing placeholder names
+        const persistedMember = await ensureMemberRow(adminClient, linkData.user.id, first_name ?? "", "", targetChapterId);
+        const greetingName = pickInviteGreetingName(persistedMember ?? existingMemberRow, first_name);
 
         // Send invitation email
-        const emailOk = await sendInviteEmail(email, inviteFirstName, inviterName, chapterName, linkData.properties.action_link);
+        const emailOk = await sendInviteEmail(email, greetingName, inviterName, chapterName, linkData.properties.action_link);
         if (!emailOk) {
           failed++;
           errors.push(`${email}: email send failed`);
@@ -220,24 +233,31 @@ async function ensureMemberRow(
   firstName: string,
   lastName: string,
   chapterId: string | null
-): Promise<void> {
-  if (!userId) return;
+): Promise<{ first_name: string; last_name: string } | null> {
+  if (!userId) return null;
   const { data: existing } = await client
     .from("members")
-    .select("id")
+    .select("id, first_name, last_name, chapter_id")
     .eq("user_id", userId)
     .maybeSingle();
+
+  const patch = buildInviteMemberPatch(existing, {
+    first_name: firstName,
+    last_name: lastName,
+    chapter_id: chapterId,
+  });
 
   if (existing) {
     await client
       .from("members")
-      .update({ first_name: firstName, last_name: lastName, chapter_id: chapterId || null })
+      .update(patch)
       .eq("id", existing.id);
   } else {
     await client
       .from("members")
-      .insert({ user_id: userId, first_name: firstName, last_name: lastName, chapter_id: chapterId || null });
+      .insert({ user_id: userId, ...patch });
   }
+  return { first_name: patch.first_name, last_name: patch.last_name };
 }
 
 async function sendInviteEmail(

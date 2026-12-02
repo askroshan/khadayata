@@ -1,5 +1,12 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
+import {
+  buildInviteAuthMetadata,
+  buildInviteMemberPatch,
+  isStubMemberRow,
+  pickInviteGreetingName,
+  sanitizeInviteNamePart,
+} from "../bulk-invite/name-utils.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -77,7 +84,8 @@ Deno.serve(async (req: Request) => {
     }
 
     const normalizedEmail = email.trim().toLowerCase();
-    const safeLastName = last_name?.trim() || "Member";
+    const safeFirstName = sanitizeInviteNamePart(first_name, "first");
+    const safeLastName = sanitizeInviteNamePart(last_name, "last");
 
     console.log("[invite-member] Starting invite for:", normalizedEmail);
 
@@ -107,9 +115,7 @@ Deno.serve(async (req: Request) => {
         .eq("user_id", existingAuthUser.id)
         .maybeSingle();
 
-      const isStubMember = existingMember &&
-        existingMember.first_name === "Pending" &&
-        existingMember.last_name === "Verification";
+      const isStubMember = isStubMemberRow(existingMember);
 
       // Only reject if the member has fully completed onboarding.
       // A real-named member with onboarding_completed = false is a pending
@@ -142,15 +148,11 @@ Deno.serve(async (req: Request) => {
     } else {
       // New user: generateLink with type "invite" atomically creates user + link
       console.log("[invite-member] Creating new user via generateLink(invite)");
+      const inviteMeta = buildInviteAuthMetadata(safeFirstName, safeLastName);
       const { data: linkData, error: linkErr } = await adminClient.auth.admin.generateLink({
         type: "invite",
         email: normalizedEmail,
-        options: {
-          data: {
-            first_name: first_name.trim(),
-            last_name: safeLastName,
-          },
-        },
+        options: Object.keys(inviteMeta).length > 0 ? { data: inviteMeta } : undefined,
       });
       if (linkErr || !linkData?.properties?.action_link || !linkData?.user) {
         console.error("[invite-member] generateLink(invite) error:", linkErr?.message);
@@ -168,9 +170,15 @@ Deno.serve(async (req: Request) => {
     // Check for it and update with proper details, or create one if missing.
     const { data: memberRow } = await adminClient
       .from("members")
-      .select("id")
+      .select("id, first_name, last_name, chapter_id")
       .eq("user_id", targetUserId)
       .maybeSingle();
+
+    const memberPatch = buildInviteMemberPatch(
+      memberRow,
+      { first_name: safeFirstName, last_name: safeLastName, chapter_id: chapter_id || null },
+      { overwriteExisting: true },
+    );
 
     let memberId: string;
 
@@ -178,11 +186,7 @@ Deno.serve(async (req: Request) => {
       console.log("[invite-member] Updating existing member row:", memberRow.id);
       const { error: updErr } = await adminClient
         .from("members")
-        .update({
-          first_name: first_name.trim(),
-          last_name: safeLastName,
-          chapter_id: chapter_id || null,
-        })
+        .update(memberPatch)
         .eq("id", memberRow.id);
       if (updErr) {
         console.error("[invite-member] update member error:", updErr.message);
@@ -198,9 +202,7 @@ Deno.serve(async (req: Request) => {
         .from("members")
         .insert({
           user_id: targetUserId,
-          first_name: first_name.trim(),
-          last_name: safeLastName,
-          chapter_id: chapter_id || null,
+          ...memberPatch,
         })
         .select("id")
         .maybeSingle();
@@ -240,7 +242,7 @@ Deno.serve(async (req: Request) => {
         to: normalizedEmail,
         template: "member_invitation",
         vars: {
-          name: first_name.trim(),
+          name: pickInviteGreetingName(memberPatch, safeFirstName),
           inviter_name: inviterName,
           chapter_name: chapterName,
           accept_url: actionLink,

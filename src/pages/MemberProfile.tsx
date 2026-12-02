@@ -19,6 +19,7 @@ import { usePermissions, useRoles } from "@/hooks/useRoles";
 import { ReportDialog } from "@/components/ReportDialog";
 import { FamilyTree } from "@/components/profile/FamilyTree";
 import { SakhaEndorsement } from "@/components/profile/SakhaEndorsement";
+import { cleanMemberNameParts, formatMemberName, getMemberInitials } from "@/lib/member-name";
 
 export default function MemberProfile() {
   const { id } = useParams<{ id: string }>();
@@ -298,16 +299,16 @@ export default function MemberProfile() {
           {member.photo_url ? (
             <img
               src={member.photo_url}
-              alt={`${member.first_name ?? ""} ${member.last_name ?? ""}`.trim() || "Member photo"}
+              alt={formatMemberName(member, { includeMiddle: true, fallback: "Member photo" })}
               className="w-16 h-16 rounded-full object-cover object-top border-2 border-background shadow shrink-0 bg-muted"
             />
           ) : (
             <div className="w-16 h-16 rounded-full gradient-hero flex items-center justify-center text-primary-foreground font-bold text-xl shrink-0">
-              {member.first_name?.[0]}{member.last_name?.[0]}
+              {getMemberInitials(member)}
             </div>
           )}
           <div>
-            <h1 className="text-2xl font-display font-bold">{member.first_name} {member.middle_names} {member.last_name}</h1>
+            <h1 className="text-2xl font-display font-bold">{formatMemberName(member, { includeMiddle: true, fallback: "Pending Onboarding" })}</h1>
             <div className="flex items-center gap-2 text-sm text-muted-foreground mt-1">
               <MapPin className="w-4 h-4" />{(member.chapters as { name: string } | null)?.name}
             </div>
@@ -326,7 +327,10 @@ export default function MemberProfile() {
                 {canEditAnyMember && (
                   <Dialog open={editOpen} onOpenChange={(open) => {
                     setEditOpen(open);
-                    if (open) setEditForm({ first_name: member.first_name ?? "", last_name: member.last_name ?? "", gender: member.gender ?? "" });
+                    if (open) {
+                      const cleaned = cleanMemberNameParts(member);
+                      setEditForm({ first_name: cleaned.firstName, last_name: cleaned.lastName, gender: member.gender ?? "" });
+                    }
                   }}>
                     <DialogTrigger asChild>
                       <Button size="sm" variant="outline" className="h-8">
