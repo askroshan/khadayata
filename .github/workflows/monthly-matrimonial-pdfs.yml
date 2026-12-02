@@ -79,7 +79,7 @@ jobs:
             )::text;
           "
           EOF
-          python3 -c 'import json; d=json.load(open("/tmp/matrimonial_pdf_data.json")); print(f"Exported {len(d[\"profiles\"])} profiles, {len(d[\"ad_pdfs\"])} active ad PDFs")'
+          python3 -c 'import json; d = json.load(open("/tmp/matrimonial_pdf_data.json")); print("Exported", len(d["profiles"]), "profiles,", len(d["ad_pdfs"]), "active ad PDFs")'
 
       - name: Set up Python
         uses: actions/setup-python@v5
