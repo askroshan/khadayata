@@ -116,6 +116,8 @@ jobs:
           # 3. Apply idempotent migrations and reload PostgREST schema cache
           DB_CONTAINER=$(docker ps --format '{{.Names}}' | grep -E 'supabase[-_]?db' | head -n 1 || true)
           if [ -n "${DB_CONTAINER}" ]; then
+            echo "Applying idempotent migration 20261125180000_matrimonial_shortlists_messages_ad_pdfs.sql to ${DB_CONTAINER}"
+            docker exec -i "${DB_CONTAINER}" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < /opt/khadayataonline/app/supabase/migrations/20261125180000_matrimonial_shortlists_messages_ad_pdfs.sql
             echo "Applying idempotent migration 20261130000001_add_get_member_last_sign_in_function.sql to ${DB_CONTAINER}"
             docker exec -i "${DB_CONTAINER}" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < /opt/khadayataonline/app/supabase/migrations/20261130000001_add_get_member_last_sign_in_function.sql
             echo "Applying idempotent migration 20261130120000_fix_avatar_and_matrimonial_storage_rls.sql to ${DB_CONTAINER}"
