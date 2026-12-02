@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
+import { execFileSync } from "node:child_process";
 import { canAccessTab, VALID_ADMIN_TABS, type UserRoles } from "@/lib/admin-utils";
 
 const BASE_ROLES: UserRoles = {
@@ -23,9 +24,11 @@ describe("Matrimonial Shortlists, Messages & Monthly PDF Ad Pages", () => {
     expect(canAccessTab(BASE_ROLES, "matrimonial-ads")).toBe(false);
   });
 
-  it("monthly PDF generator defines all 4 required filename patterns, recipients, and omits candidate emails", () => {
+  it("monthly PDF generator defines all 4 required filename patterns, recipients, helpers, and omits candidate emails", () => {
     const scriptPath = path.resolve(process.cwd(), "scripts/generate_monthly_matrimonial_pdfs.py");
+    const helpersPath = path.resolve(process.cwd(), "scripts/matrimonial_pdf_helpers.py");
     const src = fs.readFileSync(scriptPath, "utf8");
+    const helpersSrc = fs.readFileSync(helpersPath, "utf8");
 
     expect(src).toContain("nri-boys-{date_str}.pdf");
     expect(src).toContain("nri-girls-{date_str}.pdf");
@@ -38,8 +41,21 @@ describe("Matrimonial Shortlists, Messages & Monthly PDF Ad Pages", () => {
     expect(src).toContain("OUTPUT_DIR");
     expect(src).toContain("smtp.acumbamail.com");
     expect(src).toContain("exif_transpose");
+    expect(src).toContain("build_profile_sections");
+    expect(src).toContain("matrimonial_pdf_helpers");
     expect(src).not.toContain("contact_email");
     expect(src).not.toContain('format_field("Email"');
+    expect(helpersSrc).not.toContain("contact_email");
+    expect(helpersSrc).not.toContain('"Email"');
+  });
+
+  it("Python unit test suite passes for matrimonial PDF helpers and phone normalization", () => {
+    const output = execFileSync(
+      "python3",
+      ["-m", "unittest", "scripts/test_monthly_matrimonial_pdfs.py"],
+      { cwd: process.cwd(), encoding: "utf8" },
+    );
+    expect(output).toBeDefined();
   });
 
   it("GitHub Actions workflow schedules monthly PDFs on the 1st of every month", () => {

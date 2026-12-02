@@ -1,0 +1,357 @@
+"""Stdlib-only formatting and normalization helpers for monthly matrimonial PDFs."""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+COUNTRY_DIAL_CODES: dict[str, str] = {
+    "usa": "1",
+    "us": "1",
+    "united states": "1",
+    "united states of america": "1",
+    "canada": "1",
+    "ca": "1",
+    "india": "91",
+    "in": "91",
+    "ind": "91",
+    "bharat": "91",
+    "uk": "44",
+    "united kingdom": "44",
+    "gb": "44",
+    "australia": "61",
+    "au": "61",
+    "new zealand": "64",
+    "nz": "64",
+    "uae": "971",
+    "united arab emirates": "971",
+    "dubai": "971",
+    "qatar": "974",
+    "germany": "49",
+    "de": "49",
+    "singapore": "65",
+    "sg": "65",
+    "france": "33",
+    "fr": "33",
+}
+
+# Longest prefixes first so 3-digit codes match before 1-digit or 2-digit prefixes.
+KNOWN_COUNTRY_PREFIXES: tuple[str, ...] = (
+    "971",
+    "974",
+    "965",
+    "966",
+    "968",
+    "973",
+    "353",
+    "254",
+    "91",
+    "44",
+    "61",
+    "64",
+    "49",
+    "33",
+    "65",
+    "31",
+    "41",
+    "27",
+    "60",
+    "1",
+)
+
+TRUNK_ZERO_CODES = {"44", "61", "64", "49", "33"}
+NULL_LIKE_TEXT = {"", "none", "nan", "null", "undefined"}
+
+
+def _clean_text(value: Any) -> str | None:
+    if value is None:
+        return None
+    text = str(value).strip()
+    if text.lower() in NULL_LIKE_TEXT:
+        return None
+    return text
+
+
+def format_list_or_text(value: Any) -> str | None:
+    """Format Python lists or Postgres array literals like '{A,B}' into comma-separated text."""
+    if value is None:
+        return None
+    if isinstance(value, (list, tuple)):
+        parts = [_clean_text(item) for item in value]
+        cleaned = [p for p in parts if p]
+        return ", ".join(cleaned) if cleaned else None
+
+    text = _clean_text(value)
+    if not text:
+        return None
+    if text.startswith("{") and text.endswith("}"):
+        inner = text[1:-1].strip()
+        if not inner:
+            return None
+        items = [part.strip().strip('"') for part in inner.split(",")]
+        cleaned = [i for i in items if i and i.lower() not in NULL_LIKE_TEXT]
+        return ", ".join(cleaned) if cleaned else None
+    return text
+
+
+def _split_country_prefix(full_digits: str) -> tuple[str | None, str]:
+    for prefix in KNOWN_COUNTRY_PREFIXES:
+        if full_digits.startswith(prefix) and len(full_digits) - len(prefix) >= 7:
+            return prefix, full_digits[len(prefix):]
+    return None, full_digits
+
+
+def format_e164_display(full_digits: str) -> str:
+    prefix, subscriber = _split_country_prefix(full_digits)
+    if prefix:
+        return f"+{prefix} {subscriber}"
+    return f"+{full_digits}"
+
+
+def _split_phone_tokens(raw: str) -> list[str]:
+    # Strip descriptive annotations like "( whatsapp only )" while keeping numeric area codes like "(647)".
+    cleaned = re.sub(r"\([^)]*[a-zA-Z][^)]*\)", " ", raw)
+    tokens: list[str] = []
+    for chunk in re.split(r"[,;/\n]+", cleaned):
+        chunk = chunk.strip()
+        if not chunk:
+            continue
+        for sub in re.split(r"\s+(?=\+)", chunk):
+            sub = sub.strip()
+            if sub:
+                tokens.append(sub)
+    return tokens
+
+
+def _parse_explicit_full_digits(token: str) -> tuple[bool, str]:
+    trimmed = token.strip()
+    has_plus = trimmed.startswith("+")
+    digits = re.sub(r"\D", "", trimmed)
+    if not has_plus and digits.startswith("00") and len(digits) >= 12:
+        has_plus = True
+        digits = digits[2:]
+    return has_plus, digits
+
+
+def extract_explicit_country_code_map(sibling_raws: list[str | None] | None) -> dict[str, str]:
+    """Build subscriber-digits -> country-code map from sibling numbers with explicit country codes."""
+    mapping: dict[str, str] = {}
+    if not sibling_raws:
+        return mapping
+    for raw in sibling_raws:
+        if not raw:
+            continue
+        for token in _split_phone_tokens(raw):
+            has_plus, digits = _parse_explicit_full_digits(token)
+            if len(digits) < 10:
+                continue
+            explicit_digits: str | None = None
+            if has_plus:
+                explicit_digits = digits
+            elif len(digits) == 11 and any(digits.startswith(p) for p in ("1", "61", "44", "65", "33")):
+                explicit_digits = digits
+            elif len(digits) >= 12:
+                explicit_digits = digits
+            if not explicit_digits:
+                continue
+            prefix, subscriber = _split_country_prefix(explicit_digits)
+            if prefix and subscriber:
+                mapping[subscriber] = prefix
+                stripped = subscriber.lstrip("0")
+                if stripped:
+                    mapping[stripped] = prefix
+    return mapping
+
+
+def normalize_single_phone(
+    raw: str,
+    country: str | None = None,
+    sibling_map: dict[str, str] | None = None,
+) -> str | None:
+    """Normalize a single phone token into '+<country_code> <subscriber_digits>'."""
+    has_plus, digits = _parse_explicit_full_digits(raw)
+    if len(digits) < 7:
+        return None
+
+    default_code = COUNTRY_DIAL_CODES.get((country or "").strip().lower(), "1")
+    sibling_map = sibling_map or {}
+
+    if has_plus:
+        full_digits = digits
+    elif digits.startswith("0"):
+        stripped = digits.lstrip("0")
+        if not stripped or len(stripped) < 7:
+            return None
+        if default_code in TRUNK_ZERO_CODES:
+            full_digits = f"{default_code}{stripped}"
+        elif default_code == "91":
+            full_digits = f"91{stripped}"
+        elif stripped in sibling_map:
+            full_digits = f"{sibling_map[stripped]}{stripped}"
+        elif len(stripped) == 10 and stripped[0] in {"6", "7", "8", "9"}:
+            # Trunk-0 10-digit numbers on NRI sheets are overwhelmingly Indian parent contacts.
+            full_digits = f"91{stripped}"
+        else:
+            full_digits = f"{default_code}{stripped}"
+    elif len(digits) == 11 and digits.startswith("1"):
+        full_digits = digits
+    elif len(digits) == 12 and any(digits.startswith(p) for p in ("91", "971", "974", "64", "49", "44", "61")):
+        full_digits = digits
+    elif len(digits) == 11 and any(digits.startswith(p) for p in ("61", "44", "64", "65", "49", "33")):
+        full_digits = digits
+    elif len(digits) == 10:
+        matched_prefix = sibling_map.get(digits)
+        full_digits = f"{matched_prefix or default_code}{digits}"
+    elif len(digits) == 9 and default_code == "61":
+        # 9-digit Australian mobile without leading 0
+        full_digits = f"61{digits}"
+    elif len(digits) >= 11:
+        full_digits = digits
+    else:
+        full_digits = f"{default_code}{digits}"
+
+    return format_e164_display(full_digits)
+
+
+def format_phone_field(
+    raw: str | None,
+    country: str | None = None,
+    sibling_raws: list[str | None] | None = None,
+) -> str | None:
+    """Normalize and deduplicate one or more phone numbers into comma-separated E.164 display strings."""
+    text = _clean_text(raw)
+    if not text:
+        return None
+    sibling_map = extract_explicit_country_code_map(sibling_raws)
+    seen_digits: set[str] = set()
+    formatted: list[str] = []
+    for token in _split_phone_tokens(text):
+        normalized = normalize_single_phone(token, country=country, sibling_map=sibling_map)
+        if not normalized:
+            continue
+        compact = re.sub(r"\D", "", normalized)
+        if compact in seen_digits:
+            continue
+        seen_digits.add(compact)
+        formatted.append(normalized)
+    return ", ".join(formatted) if formatted else None
+
+
+def format_partner_age_range(prefs: dict[str, Any] | None) -> str | None:
+    """Format partner age preferences from preferences JSONB."""
+    if not isinstance(prefs, dict):
+        return None
+    age_range_text = format_list_or_text(prefs.get("age_range"))
+    age_min = prefs.get("age_min") if prefs.get("age_min") is not None else prefs.get("min_age")
+    age_max = prefs.get("age_max") if prefs.get("age_max") is not None else prefs.get("max_age")
+
+    bounds_text: str | None = None
+    if age_min is not None and age_max is not None:
+        bounds_text = f"{age_min}-{age_max} yrs"
+    elif age_min is not None:
+        bounds_text = f"{age_min}+ yrs"
+    elif age_max is not None:
+        bounds_text = f"Up to {age_max} yrs"
+
+    if age_range_text and bounds_text:
+        numeric_span = f"{age_min}-{age_max}" if (age_min is not None and age_max is not None) else ""
+        if numeric_span and numeric_span in age_range_text:
+            return age_range_text
+        return f"{age_range_text} ({bounds_text})"
+    return age_range_text or bounds_text
+
+
+def _add_field(target: list[tuple[str, str]], label: str, value: Any) -> None:
+    text = format_list_or_text(value)
+    if text:
+        target.append((label, text))
+
+
+def build_profile_sections(profile: dict[str, Any], age: int | None) -> dict[str, list[tuple[str, str]]]:
+    """Return ordered (label, value) pairs grouped by Personal, Career/Lifestyle, and Family/Partner."""
+    member = profile.get("member") or {}
+    country = _clean_text(profile.get("country")) or _clean_text(member.get("current_country"))
+    raw_phone = _clean_text(profile.get("contact_number"))
+    raw_whatsapp = _clean_text(profile.get("whatsapp_number"))
+    raw_parent = _clean_text(profile.get("parent_contact"))
+    sibling_raws = [raw_phone, raw_whatsapp, raw_parent]
+
+    phone_display = format_phone_field(raw_phone, country=country, sibling_raws=sibling_raws)
+    whatsapp_display = format_phone_field(raw_whatsapp, country=country, sibling_raws=sibling_raws)
+    parent_display = format_phone_field(raw_parent, country=country, sibling_raws=sibling_raws)
+
+    personal: list[tuple[str, str]] = []
+    _add_field(personal, "Age", f"{age} yrs" if age else None)
+    _add_field(personal, "Gender", member.get("gender"))
+    _add_field(personal, "Date of Birth", member.get("dob"))
+    _add_field(personal, "Marital Status", profile.get("marital_status"))
+    _add_field(personal, "Current City", profile.get("current_city"))
+    _add_field(personal, "Current State", profile.get("current_state"))
+    _add_field(personal, "Current Country", country)
+    _add_field(personal, "Birth Country", profile.get("birth_country"))
+    _add_field(personal, "Current Passport", profile.get("citizenship"))
+    _add_field(personal, "Overseas Visa Status", profile.get("visa_type") or profile.get("visa_status"))
+    _add_field(personal, "Phone", phone_display)
+    _add_field(personal, "WhatsApp", whatsapp_display)
+    if parent_display and parent_display not in {phone_display, whatsapp_display}:
+        _add_field(personal, "Parent Contact", parent_display)
+
+    edu_parts = [
+        _clean_text(profile.get("education_level") or profile.get("education")),
+        _clean_text(profile.get("education_field")),
+    ]
+    edu_text = " — ".join(p for p in edu_parts if p)
+
+    career_lifestyle: list[tuple[str, str]] = []
+    _add_field(career_lifestyle, "Education", edu_text)
+    _add_field(career_lifestyle, "Job Title", profile.get("position_title") or profile.get("occupation"))
+    _add_field(career_lifestyle, "Company", profile.get("business_name") or profile.get("company"))
+    _add_field(career_lifestyle, "Employment Type", profile.get("employment_type"))
+    _add_field(career_lifestyle, "Height", f"{profile['height_cm']} cm" if profile.get("height_cm") else None)
+    _add_field(career_lifestyle, "Weight", f"{profile['weight_kg']} kg" if profile.get("weight_kg") else None)
+    _add_field(career_lifestyle, "Eyes", profile.get("glasses"))
+    _add_field(career_lifestyle, "Driving", profile.get("driving"))
+    _add_field(career_lifestyle, "Health Disclosures", profile.get("health_disclosure"))
+    _add_field(career_lifestyle, "First Language", profile.get("first_language"))
+    _add_field(career_lifestyle, "Languages Spoken", format_list_or_text(profile.get("languages_spoken")))
+    _add_field(career_lifestyle, "Diet", profile.get("diet"))
+    _add_field(career_lifestyle, "Smoking", profile.get("smoking_habits"))
+    _add_field(career_lifestyle, "Drinking", profile.get("drinking_habits"))
+    _add_field(career_lifestyle, "Ekda", profile.get("ekda"))
+    _add_field(career_lifestyle, "Gotra", profile.get("gotra"))
+    _add_field(career_lifestyle, "Manglik", profile.get("manglik"))
+
+    prefs = profile.get("preferences") if isinstance(profile.get("preferences"), dict) else {}
+    summary_text = _clean_text(profile.get("partner_preferences_summary"))
+    other_aspects = _clean_text(prefs.get("other_aspects"))
+    if summary_text and other_aspects and summary_text.lower() != other_aspects.lower():
+        partner_notes: str | None = f"{summary_text}; {other_aspects}"
+    else:
+        partner_notes = summary_text or other_aspects
+
+    family_partner: list[tuple[str, str]] = []
+    father_text = " - ".join(filter(None, [_clean_text(profile.get("father_name")), _clean_text(profile.get("father_occupation"))]))
+    mother_text = " - ".join(filter(None, [_clean_text(profile.get("mother_name")), _clean_text(profile.get("mother_occupation"))]))
+    _add_field(family_partner, "Father", father_text)
+    _add_field(family_partner, "Mother", mother_text)
+    if profile.get("brothers_count") is not None:
+        _add_field(family_partner, "Brothers", str(profile["brothers_count"]))
+    if profile.get("sisters_count") is not None:
+        _add_field(family_partner, "Sisters", str(profile["sisters_count"]))
+    _add_field(family_partner, "Partner Gender", format_list_or_text(prefs.get("gender")))
+    _add_field(family_partner, "Partner Age Range", format_partner_age_range(prefs))
+    _add_field(family_partner, "Partner Citizenship", format_list_or_text(prefs.get("citizenship")))
+    _add_field(
+        family_partner,
+        "Partner Education",
+        format_list_or_text(prefs.get("education") or prefs.get("preferred_education")),
+    )
+    _add_field(family_partner, "Partner Location", format_list_or_text(prefs.get("location")))
+    _add_field(family_partner, "Partner Preferences", partner_notes)
+    _add_field(family_partner, "About", profile.get("about"))
+
+    return {
+        "personal": personal,
+        "career_lifestyle": career_lifestyle,
+        "family_partner": family_partner,
+    }

@@ -165,5 +165,14 @@ user correction, or operational gotcha must append an entry here (see
   - Format all member names in admin and member UI through `formatMemberName` / `cleanMemberNameParts` / `getMemberInitials` (`src/lib/member-name.ts`), displaying email or `"Pending Onboarding"` for unnamed pending accounts and opening edit dialogs with blank name inputs.
 - **Regression tests**: `src/test/member-name.test.ts`, `src/test/verification-dashboard-names.test.tsx` (100% statement/branch/function/line coverage on `src/lib/member-name.ts` and `supabase/functions/bulk-invite/name-utils.ts`).
 
+### 2026-12-02 — Missing Matrimonial PDF Fields, Raw Phone Formats & Stdlib Helper TDD
+- **Symptom**: Monthly Matrimonial PDFs omitted 10 imported profile fields (`glasses`/Eyes, `driving`, `health_disclosure`, `citizenship`/Current Passport, `weight_kg`, `languages_spoken`, `first_language`, and `preferences` Partner Age Range, Partner Citizenship, Partner Education) and displayed phone/WhatsApp numbers without country codes.
+- **Root causes**:
+  1. All 10 fields were already stored in `public.matrimonial_profiles` (266/266 sheet profiles) and exported in `DATA_JSON_FILE`, but `scripts/generate_monthly_matrimonial_pdfs.py` (`build_category_pdf`) never rendered 9 of them and hid `citizenship` behind `visa_type` (`visa_type or visa_status or citizenship`).
+  2. `contact_number` and `whatsapp_number` contain raw 10-digit local numbers, `00`-prefixed international numbers, domestic `0`-trunk numbers, and un-prefixed Indian parent numbers on NRI rows, and the PDF script printed them without country-code normalization.
+- **Guardrail**: Keep pure formatting and phone-normalization logic in stdlib-only `scripts/matrimonial_pdf_helpers.py` (`build_profile_sections`, `format_phone_field`, `format_partner_age_range`), separate `Current Passport` from `Overseas Visa Status`, keep `Family & Partner Preferences` full-width below the 2-column photo table, preserve `0` counts, deduplicate `partner_preferences_summary` against `preferences.other_aspects`, and run `python3 -m unittest scripts/test_monthly_matrimonial_pdfs.py` from `src/test/matrimonial-shortlist-messages-ads.test.ts` on every CI run.
+- **Regression tests**: `scripts/test_monthly_matrimonial_pdfs.py`, `src/test/matrimonial-shortlist-messages-ads.test.ts`.
+
+
 
 

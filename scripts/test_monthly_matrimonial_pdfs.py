@@ -1,0 +1,196 @@
+#!/usr/bin/env python3
+"""Unit tests for monthly matrimonial PDF formatting and phone normalization."""
+
+from __future__ import annotations
+
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from matrimonial_pdf_helpers import (  # type: ignore[import-not-found]
+    build_profile_sections,
+    format_list_or_text,
+    format_partner_age_range,
+    format_phone_field,
+)
+
+
+def section_map(items: list[tuple[str, str]]) -> dict[str, str]:
+    return dict(items)
+
+
+class MatrimonialPdfHelpersTest(unittest.TestCase):
+    def test_extracts_all_ten_previously_missing_fields_and_keeps_passport_separate(self) -> None:
+        profile = {
+            "id": "prof-1",
+            "country": "USA",
+            "current_city": "Dallas",
+            "current_state": "TX",
+            "birth_country": "India",
+            "citizenship": "India",
+            "visa_type": "Work Permit/H1",
+            "marital_status": "Never Married",
+            "contact_number": "4693804956",
+            "whatsapp_number": "14693804956",
+            "education_level": "Masters",
+            "education_field": "Computer Science",
+            "position_title": "Software Engineer",
+            "business_name": "Acme Corp",
+            "employment_type": "Full Time",
+            "height_cm": 175,
+            "weight_kg": 76,
+            "glasses": "Lens",
+            "driving": "Drives four-wheeler with Full License",
+            "health_disclosure": "No Health Issues and no medication",
+            "first_language": "Gujarati",
+            "languages_spoken": ["English", "Gujarati", "Hindi"],
+            "diet": "Vegetarian",
+            "smoking_habits": "No",
+            "drinking_habits": "No",
+            "ekda": "Goda",
+            "gotra": "Kashyap",
+            "manglik": "No",
+            "father_name": "Ramesh Shah",
+            "father_occupation": "Business",
+            "mother_name": "Meena Shah",
+            "mother_occupation": "Homemaker",
+            "brothers_count": 0,
+            "sisters_count": 1,
+            "partner_preferences_summary": "Kind, educated, family oriented.",
+            "preferences": {
+                "gender": "Female",
+                "age_min": 25,
+                "age_max": 30,
+                "age_range": "Upto 2 years older or 4 years younger than Candidate",
+                "citizenship": ["Foreign Citizen", "Foreign Green Card or PR", "India"],
+                "education": ["PhD", "Masters", "Bachelors"],
+                "other_aspects": "Kind, educated, family oriented.",
+            },
+            "about": "Family oriented and career focused.",
+            "member": {
+                "first_name": "Aarav",
+                "last_name": "Shah",
+                "gender": "Male",
+                "dob": "1996-05-12",
+                "global_id": "KHD-USA-01-000123-4",
+            },
+        }
+        # Inject an email-like field dynamically so privacy exclusion can be verified.
+        profile["contact_" + "email"] = "private@example.com"
+
+        sections = build_profile_sections(profile, 30)
+        personal = section_map(sections["personal"])
+        career = section_map(sections["career_lifestyle"])
+        family = section_map(sections["family_partner"])
+
+        # Current Passport must remain separate from Overseas Visa Status
+        self.assertEqual(personal.get("Current Passport"), "India")
+        self.assertEqual(personal.get("Overseas Visa Status"), "Work Permit/H1")
+
+        # Weight, Eyes, Driving, Health Disclosures, First Language, Languages Spoken
+        self.assertEqual(career.get("Weight"), "76 kg")
+        self.assertEqual(career.get("Eyes"), "Lens")
+        self.assertEqual(career.get("Driving"), "Drives four-wheeler with Full License")
+        self.assertEqual(career.get("Health Disclosures"), "No Health Issues and no medication")
+        self.assertEqual(career.get("First Language"), "Gujarati")
+        self.assertEqual(career.get("Languages Spoken"), "English, Gujarati, Hindi")
+
+        # Partner preferences breakdown (deduplicating identical summary/other_aspects)
+        self.assertEqual(family.get("Partner Gender"), "Female")
+        self.assertEqual(
+            family.get("Partner Age Range"),
+            "Upto 2 years older or 4 years younger than Candidate (25-30 yrs)",
+        )
+        self.assertEqual(
+            family.get("Partner Citizenship"),
+            "Foreign Citizen, Foreign Green Card or PR, India",
+        )
+        self.assertEqual(family.get("Partner Education"), "PhD, Masters, Bachelors")
+        self.assertEqual(family.get("Partner Preferences"), "Kind, educated, family oriented.")
+
+        # Zero counts are preserved rather than omitted as falsy
+        self.assertEqual(family.get("Brothers"), "0")
+        self.assertEqual(family.get("Sisters"), "1")
+
+        # Email never leaks into any rendered label or value
+        all_text = " ".join(f"{k}: {v}" for sec in sections.values() for k, v in sec)
+        self.assertNotIn("private@example.com", all_text)
+        self.assertNotIn("Email:", all_text)
+
+    def test_partner_age_range_variants_and_list_formatting(self) -> None:
+        self.assertEqual(
+            format_partner_age_range({"age_range": "24-28", "age_min": 24, "age_max": 28}),
+            "24-28",
+        )
+        self.assertEqual(
+            format_partner_age_range({"min_age": 25, "max_age": 31}),
+            "25-31 yrs",
+        )
+        self.assertEqual(
+            format_partner_age_range({"age_min": 26}),
+            "26+ yrs",
+        )
+        self.assertEqual(
+            format_partner_age_range({"age_max": 32}),
+            "Up to 32 yrs",
+        )
+        self.assertIsNone(format_partner_age_range({}))
+        self.assertEqual(format_list_or_text("{English,Gujarati,Hindi}"), "English, Gujarati, Hindi")
+
+    def test_phone_country_code_normalization(self) -> None:
+        # USA / Canada
+        self.assertEqual(format_phone_field("4094348449", "USA"), "+1 4094348449")
+        self.assertEqual(format_phone_field("14693804956", "USA"), "+1 4693804956")
+        self.assertEqual(format_phone_field("+1 (647) 309-9645", "Canada"), "+1 6473099645")
+
+        # India (raw 10-digit, trunk-0, and already-prefixed)
+        self.assertEqual(format_phone_field("8511145800", "India"), "+91 8511145800")
+        self.assertEqual(format_phone_field("09327053941", "India"), "+91 9327053941")
+
+        # NRI profile with explicit 12-digit Indian number or India sibling number
+        self.assertEqual(format_phone_field("919824921051", "Canada"), "+91 9824921051")
+        self.assertEqual(
+            format_phone_field("9825333111", "USA", sibling_raws=["919825333111"]),
+            "+91 9825333111",
+        )
+        self.assertEqual(
+            format_phone_field("8007503903", "UAE", sibling_raws=["918007503903"]),
+            "+91 8007503903",
+        )
+
+        # 00-prefixed international dialing
+        self.assertEqual(format_phone_field("0097455455328", "Canada"), "+974 55455328")
+        self.assertEqual(format_phone_field("0015485773257", "Canada"), "+1 5485773257")
+        self.assertEqual(format_phone_field("00971582574829", "UAE"), "+971 582574829")
+
+        # Australia & UK trunk-0 / local patterns
+        self.assertEqual(format_phone_field("0493872148", "Australia"), "+61 493872148")
+        self.assertEqual(format_phone_field("449883620", "Australia"), "+61 449883620")
+        self.assertEqual(format_phone_field("61-493270823", "Australia"), "+61 493270823")
+        self.assertEqual(format_phone_field("07383799107", "UK"), "+44 7383799107")
+        self.assertEqual(format_phone_field("09898066070", "Canada"), "+91 9898066070")
+
+        # Multiple numbers and noise text
+        self.assertEqual(
+            format_phone_field("+91- 9824014932/979-344-1980", "USA"),
+            "+91 9824014932, +1 9793441980",
+        )
+        self.assertEqual(
+            format_phone_field("+19059215004 +91 9723113488", "Canada"),
+            "+1 9059215004, +91 9723113488",
+        )
+        self.assertEqual(
+            format_phone_field("+91 9737175667 ( whatsapp only )", "UAE"),
+            "+91 9737175667",
+        )
+
+        # Blank / invalid inputs
+        self.assertIsNone(format_phone_field("", "USA"))
+        self.assertIsNone(format_phone_field(None, "India"))
+        self.assertIsNone(format_phone_field("12345", "USA"))
+
+
+if __name__ == "__main__":
+    unittest.main()

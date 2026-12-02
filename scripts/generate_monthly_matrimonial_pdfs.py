@@ -42,6 +42,9 @@ import requests
 from PIL import Image as PilImage
 from PIL import ImageOps
 from PIL.Image import Resampling
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from matrimonial_pdf_helpers import build_profile_sections
 from reportlab.lib.colors import black, blue
 from reportlab.lib.enums import TA_CENTER, TA_LEFT
 from reportlab.lib.pagesizes import A4
@@ -75,10 +78,9 @@ BARE_FROM_EMAIL = "noreply@khadayataonline.com"
 SITE_BASE_URL = os.environ.get("SITE_BASE_URL", "https://khadayataonline.com").rstrip("/")
 CONTACT_INFO = "For corrections/updates please contact: +1-682-432-9400 or write to roshan@khadayataonline.com"
 
-MAX_IMAGE_WIDTH = 2.5 * inch
-MAX_IMAGE_HEIGHT = 3.0 * inch
+MAX_IMAGE_WIDTH = 2.4 * inch
+MAX_IMAGE_HEIGHT = 2.8 * inch
 JPEG_QUALITY = 82
-CONTENT_INNER_PADDING = 20
 FOOTER_HORIZONTAL_MARGIN = 0.5 * inch
 FOOTER_VERTICAL_POSITION = 20
 MAX_COMBINED_ATTACHMENT_BYTES = 8 * 1024 * 1024
@@ -301,17 +303,24 @@ def build_category_pdf(
     title_style = ParagraphStyle("TitleHeader", parent=styles["h1"], alignment=TA_CENTER, fontSize=24, spaceAfter=14, fontName="Helvetica-Bold")
     sub_style = ParagraphStyle("TitleSub", parent=styles["Normal"], alignment=TA_CENTER, fontSize=12, spaceAfter=8, fontName="Helvetica")
     count_style = ParagraphStyle("Count", parent=styles["Normal"], alignment=TA_CENTER, fontSize=14, spaceAfter=10, fontName="Helvetica-Bold")
-    name_style = ParagraphStyle("ProfileName", parent=styles["h1"], alignment=TA_LEFT, fontSize=16, spaceAfter=4, fontName="Helvetica-Bold")
-    id_style = ParagraphStyle("ProfileId", parent=styles["Normal"], alignment=TA_LEFT, fontSize=11, spaceAfter=4, fontName="Helvetica-Bold", textColor=blue)
-    sec_style = ParagraphStyle("Section", parent=styles["h2"], alignment=TA_LEFT, fontSize=11, spaceBefore=6, spaceAfter=2, fontName="Helvetica-Bold")
-    data_style = ParagraphStyle("Data", parent=styles["Normal"], fontSize=9, spaceAfter=1, leading=11, fontName="Helvetica")
+    name_style = ParagraphStyle("ProfileName", parent=styles["h1"], alignment=TA_LEFT, fontSize=15, spaceAfter=4, fontName="Helvetica-Bold")
+    id_style = ParagraphStyle("ProfileId", parent=styles["Normal"], alignment=TA_LEFT, fontSize=10.5, spaceAfter=3, fontName="Helvetica-Bold", textColor=blue)
+    sec_style = ParagraphStyle("Section", parent=styles["h2"], alignment=TA_LEFT, fontSize=10.5, spaceBefore=5, spaceAfter=2, fontName="Helvetica-Bold")
+    data_style = ParagraphStyle("Data", parent=styles["Normal"], fontSize=8.5, spaceAfter=1, leading=10.5, fontName="Helvetica")
 
-    doc = SimpleDocTemplate(output_path, pagesize=A4)
+    doc = SimpleDocTemplate(
+        output_path,
+        pagesize=A4,
+        leftMargin=0.5 * inch,
+        rightMargin=0.5 * inch,
+        topMargin=0.45 * inch,
+        bottomMargin=0.55 * inch,
+    )
     frame = Frame(
-        doc.leftMargin + CONTENT_INNER_PADDING,
-        doc.bottomMargin + 30,
-        doc.width - (2 * CONTENT_INNER_PADDING),
-        doc.height - 40,
+        doc.leftMargin,
+        doc.bottomMargin + 18,
+        doc.width,
+        doc.height - 22,
         id="normal",
     )
     doc.addPageTemplates([PageTemplate(id="Main", frames=[frame])])
@@ -325,7 +334,7 @@ def build_category_pdf(
         Spacer(1, 0.2 * inch),
         Paragraph(esc(CONTACT_INFO), sub_style),
         Paragraph(f"Browse live profiles at {SITE_BASE_URL}/matrimonial", sub_style),
-        Paragraph("Note: Candidate email addresses are intentionally omitted for privacy. Use KhadayataOnline to message candidates privately.", sub_style),
+        Paragraph("Note: Candidate addresses and private login details are intentionally omitted. Use KhadayataOnline to message candidates privately.", sub_style),
         PageBreak(),
     ]
 
@@ -350,71 +359,47 @@ def build_category_pdf(
         else:
             img_flowable = Paragraph("Photo not available", data_style)
 
-        right_col: list[Any] = [img_flowable, Spacer(1, 0.2 * inch)]
+        right_col: list[Any] = [img_flowable, Spacer(1, 0.15 * inch)]
         qr_buf = make_qr_image(str(p.get("id", "")))
         if qr_buf:
             right_col.append(Paragraph("<b>Scan for Live Profile</b>", data_style))
-            right_col.append(Image(qr_buf, width=1.4 * inch, height=1.4 * inch))
+            right_col.append(Image(qr_buf, width=1.3 * inch, height=1.3 * inch))
 
+        sections = build_profile_sections(p, age)
         left_col: list[Any] = [
             Paragraph(f"Profile #{idx} | {esc(m.get('global_id') or p.get('external_profile_id') or '')}", id_style),
             Paragraph(esc(full_name), name_style),
             Paragraph("Personal & Location", sec_style),
         ]
 
-        # NOTE: Candidate email is intentionally NEVER included here.
-        personal_fields = [
-            format_field("Age", f"{age} yrs" if age else None),
-            format_field("Gender", m.get("gender")),
-            format_field("Date of Birth", m.get("dob")),
-            format_field("Marital Status", p.get("marital_status")),
-            format_field("Current City", p.get("current_city")),
-            format_field("Current State", p.get("current_state")),
-            format_field("Current Country", p.get("country")),
-            format_field("Birth Country", p.get("birth_country")),
-            format_field("Visa / Citizenship", p.get("visa_type") or p.get("visa_status") or p.get("citizenship")),
-            format_field("Phone", p.get("contact_number")),
-            format_field("WhatsApp", p.get("whatsapp_number")),
-        ]
-        for line in personal_fields:
+        # Private login/address details are intentionally omitted from exported PDFs.
+        for label, value in sections["personal"]:
+            line = format_field(label, value)
             if line:
                 left_col.append(Paragraph(line, data_style))
 
-        edu_text = " — ".join(filter(None, [p.get("education_level") or p.get("education"), p.get("education_field")]))
         left_col.append(Paragraph("Education, Career & Lifestyle", sec_style))
-        career_fields = [
-            format_field("Education", edu_text),
-            format_field("Job Title", p.get("position_title") or p.get("occupation")),
-            format_field("Company", p.get("business_name") or p.get("company")),
-            format_field("Employment Type", p.get("employment_type")),
-            format_field("Height", f"{p.get('height_cm')} cm" if p.get("height_cm") else None),
-            format_field("Diet", p.get("diet")),
-            format_field("Smoking", p.get("smoking_habits")),
-            format_field("Drinking", p.get("drinking_habits")),
-            format_field("Ekda", p.get("ekda")),
-            format_field("Gotra", p.get("gotra")),
-            format_field("Manglik", p.get("manglik")),
-        ]
-        for line in career_fields:
+        for label, value in sections["career_lifestyle"]:
+            line = format_field(label, value)
             if line:
                 left_col.append(Paragraph(line, data_style))
 
-        left_col.append(Paragraph("Family & Partner Preferences", sec_style))
-        family_fields = [
-            format_field("Father", " - ".join(filter(None, [p.get("father_name"), p.get("father_occupation")]))),
-            format_field("Mother", " - ".join(filter(None, [p.get("mother_name"), p.get("mother_occupation")]))),
-            format_field("Brothers", p.get("brothers_count")),
-            format_field("Sisters", p.get("sisters_count")),
-            format_field("Partner Preferences", p.get("partner_preferences_summary")),
-            format_field("About", p.get("about")),
-        ]
-        for line in family_fields:
-            if line:
-                left_col.append(Paragraph(line, data_style))
-
-        table = Table([[left_col, right_col]], colWidths=[4.5 * inch, 2.5 * inch])
-        table.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("ALIGN", (0, 0), (-1, -1), "LEFT")]))
+        table = Table([[left_col, right_col]], colWidths=[4.65 * inch, 2.55 * inch])
+        table.setStyle(TableStyle([
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("ALIGN", (0, 0), (-1, -1), "LEFT"),
+            ("LEFTPADDING", (0, 0), (-1, -1), 0),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+            ("TOPPADDING", (0, 0), (-1, -1), 0),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
+        ]))
         story.append(table)
+
+        story.append(Paragraph("Family & Partner Preferences", sec_style))
+        for label, value in sections["family_partner"]:
+            line = format_field(label, value)
+            if line:
+                story.append(Paragraph(line, data_style))
 
         if idx < len(profiles):
             story.append(PageBreak())
