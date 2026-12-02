@@ -450,13 +450,12 @@ def merge_ad_pdfs(main_pdf_path: str, ad_pdf_paths: list[str]) -> None:
 
 
 def add_pagination(pdf_path: str) -> None:
-    reader = pypdf.PdfReader(pdf_path)
-    writer = pypdf.PdfWriter()
-    total_pages = len(reader.pages)
+    writer = pypdf.PdfWriter(clone_from=pdf_path)
+    total_pages = len(writer.pages)
     created = datetime.now(timezone.utc).strftime("%d-%b-%Y")
     page_width, _ = A4
 
-    for idx, page in enumerate(reader.pages, start=1):
+    for idx, page in enumerate(writer.pages, start=1):
         packet = BytesIO()
         can = pdf_canvas.Canvas(packet, pagesize=A4)
         can.setFont("Helvetica", 9)
@@ -468,7 +467,6 @@ def add_pagination(pdf_path: str) -> None:
         can.save()
         footer_page = pypdf.PdfReader(packet).pages[0]
         page.merge_page(footer_page)
-        writer.add_page(page)
 
     tmp_path = f"{pdf_path}.paged.tmp"
     with open(tmp_path, "wb") as f:
