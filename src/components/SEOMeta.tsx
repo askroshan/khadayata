@@ -65,7 +65,7 @@ export default function SEOMeta({
           "@type": "ContactPoint",
           telephone: "+1-972-371-0001",
           contactType: "customer support",
-          email: "support@khadayataonline.com",
+          url: `${BASE_URL}/contact`,
           availableLanguage: ["English", "Gujarati", "Hindi"],
         },
         sameAs: [

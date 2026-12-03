@@ -1,4 +1,6 @@
 import { describe, it, expect } from "vitest";
+import fs from "node:fs";
+import path from "node:path";
 import {
   buildEmailHtml,
   pickInviteeName,
@@ -145,5 +147,43 @@ describe("pickInviteeName", () => {
   it("ends at the generic greeting when nothing is known", () => {
     expect(pickInviteeName(null, null)).toBe("Member");
     expect(pickInviteeName({ first_name: "Member" }, {})).toBe("Member");
+  });
+});
+
+describe("email templates and site metadata: Contact Us form only (no support email)", () => {
+  it("no email template contains support@ email addresses, mailto: links, or direct @khadayataonline.com emails", () => {
+    for (const template of ALL_TEMPLATES) {
+      const { subject, html } = buildEmailHtml(template, { name: "Test" });
+      const combined = `${subject}\n${html}`.toLowerCase();
+      expect(combined, `${template} must not contain support@ email`).not.toMatch(/support@khaday(?:a)?taonline\.com/);
+      expect(combined, `${template} must not contain mailto: links`).not.toContain("mailto:");
+      expect(combined, `${template} must not direct users to an @khadayataonline.com email`).not.toMatch(/[a-z0-9._%+-]+@khaday(?:a)?taonline\.com/);
+    }
+  });
+
+  it("support-facing templates link to the Contact Us form at /contact", () => {
+    for (const template of [
+      "password_reset",
+      "verification_rejected",
+      "contact_form_confirmation",
+      "nri_matrimonial_invite",
+    ] as EmailTemplate[]) {
+      const { html } = buildEmailHtml(template, { name: "Test" });
+      expect(html, `${template} should link to /contact`).toContain("https://khadayataonline.com/contact");
+      expect(html, `${template} should mention Contact Us form`).toContain("Contact Us form");
+    }
+  });
+
+  it("send-email edge function and site metadata do not expose support@khadayataonline.com", () => {
+    const filesToCheck = [
+      "supabase/functions/send-email/index.ts",
+      "index.html",
+      "src/components/SEOMeta.tsx",
+      "public/llms.txt",
+    ];
+    for (const relPath of filesToCheck) {
+      const content = fs.readFileSync(path.resolve(process.cwd(), relPath), "utf8").toLowerCase();
+      expect(content, `${relPath} must not contain support@ email`).not.toMatch(/support@khaday(?:a)?taonline\.com/);
+    }
   });
 });

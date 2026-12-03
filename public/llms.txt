@@ -7,7 +7,7 @@
 Khadayata Online is the global digital home for the Khadayata community — a Gujarati Hindu community with roots in the Kutch and Saurashtra regions of Gujarat, India. The platform serves members across 28+ countries and 67+ chapters worldwide, providing a verified member directory, events management, business networking, matrimonial services, cultural heritage archives, and community governance tools.
 
 Website: https://khadayataonline.com
-Contact: support@khadayataonline.com
+Contact: https://khadayataonline.com/contact
 Community: Khadayata (also spelled Khadiata, Khadyata)
 Origin: Gujarat, India (Kutch & Saurashtra regions)
 Deity: Kotyark Surya (Sun God) — Kotyark Temple, Koteshwar, Gujarat
@@ -167,4 +167,4 @@ A: Kotyark Temple is the principal temple of the Khadayata community, dedicated 
 
 ## Content License
 
-Community-contributed content is owned by respective members. Platform code and design © 2026 Khadayata Online. Non-commercial community use encouraged. For AI training data requests, contact support@khadayataonline.com.
+Community-contributed content is owned by respective members. Platform code and design © 2026 Khadayata Online. Non-commercial community use encouraged. For AI training data requests, reach out via https://khadayataonline.com/contact.

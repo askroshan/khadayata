@@ -11,7 +11,6 @@ const corsHeaders = {
 const MAX_RECIPIENTS_FOR_USER_CALLERS = 1;
 const FROM_NAME = "KhadayataOnline";
 const FROM_EMAIL = "noreply@khadayataonline.com";
-const REPLY_TO = "support@khadayataonline.com";
 
 /** True when DISABLE_OUTBOUND_EMAIL is 1/true/yes/on. */
 function outboundEmailDisabled(): boolean {
@@ -157,7 +156,6 @@ Deno.serve(async (req: Request) => {
       {
         fromName: FROM_NAME,
         fromEmail: Deno.env.get("EMAIL_FROM") ?? FROM_EMAIL,
-        replyTo: REPLY_TO,
         to: recipients,
         subject: (isInternalCaller ? override_subject : undefined) ?? subject,
         html: (isInternalCaller ? override_html : undefined) ?? html,
