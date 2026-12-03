@@ -163,6 +163,7 @@ user correction, or operational gotcha must append an entry here (see
   - `public.members` (`first_name`, `last_name`) is the single source of truth for member names. Never persist `"Member"`, `"Pending"`, or `"Verification"` into `public.members` or `auth.users.raw_user_meta_data` (enforced via `supabase/functions/bulk-invite/name-utils.ts` and relaxed `onboarding_completed = false` CHECK constraints + updated `handle_new_user()` in `supabase/migrations/20261202000001_single_source_of_truth_member_names.sql`).
   - Never overwrite an existing non-placeholder `public.members` name on re-invite.
   - Format all member names in admin and member UI through `formatMemberName` / `cleanMemberNameParts` / `getMemberInitials` (`src/lib/member-name.ts`), displaying email or `"Pending Onboarding"` for unnamed pending accounts and opening edit dialogs with blank name inputs.
+  - Self-hosted Supabase Postgres has `rolsuper = f` on `postgres` and `rolsuper = t` on `supabase_admin`; DDL migrations in `.github/workflows/deploy.yml` (such as `ALTER TABLE public.members` and `CREATE OR REPLACE FUNCTION public.handle_new_user()`) must connect as `supabase_admin`.
 - **Regression tests**: `src/test/member-name.test.ts`, `src/test/verification-dashboard-names.test.tsx` (100% statement/branch/function/line coverage on `src/lib/member-name.ts` and `supabase/functions/bulk-invite/name-utils.ts`).
 
 ### 2026-12-02 — Missing Matrimonial PDF Fields, Raw Phone Formats & Stdlib Helper TDD
