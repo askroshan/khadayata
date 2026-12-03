@@ -174,6 +174,16 @@ user correction, or operational gotcha must append an entry here (see
 - **Guardrail**: Keep pure formatting and phone-normalization logic in stdlib-only `scripts/matrimonial_pdf_helpers.py` (`build_profile_sections`, `format_phone_field`, `format_partner_age_range`), separate `Current Passport` from `Overseas Visa Status`, keep `Family & Partner Preferences` full-width below the 2-column photo table, preserve `0` counts, deduplicate `partner_preferences_summary` against `preferences.other_aspects`, and run `python3 -m unittest scripts/test_monthly_matrimonial_pdfs.py` from `src/test/matrimonial-shortlist-messages-ads.test.ts` on every CI run.
 - **Regression tests**: `scripts/test_monthly_matrimonial_pdfs.py`, `src/test/matrimonial-shortlist-messages-ads.test.ts`.
 
+### 2026-12-02 — NRI Matrimonial Photo Mismatch (`The IMGUR URL` vs `Photo URL`)
+- **Symptom**: NRI matrimonial profile pages and generated monthly PDFs showed another candidate's photo (e.g., Neev Shah `M-01-NEE-001` displayed Het Shah's snow photo, while NRI Het Shah `M-99-HET-001` displayed Shrey Kothari's photo).
+- **Root cause**: The Nov 25, 2026 initial import from the NRI Matrimonial Google Sheet downloaded photos from column `The IMGUR URL` (which was scrambled/shifted across candidates on 24 of 166 rows) instead of the canonical `Photo URL` column matching each candidate's `Photo Upload for Record Keeping` Google Drive upload.
+- **Guardrail**:
+  - Always read `Photo URL` via keyed per-row records (`scripts/lib/nri-photo-repair-utils.mjs`), never positional indexing.
+  - Skip any row with missing, non-direct (album/gallery), or duplicate `Photo URL` without falling back to `The IMGUR URL` or shifting subsequent rows.
+  - Validate every downloaded image with `Content-Type: image/*` + magic-byte checks, protect candidate-uploaded photos via SHA-256 + timestamp comparison, and sync both `members.photo_url` and `matrimonial_profiles.photos[0]` non-destructively with `x-upsert` (zero `DELETE FROM`).
+- **Regression test**: `src/test/repair-nri-matrimonial-photos.test.ts`.
+
+
 
 
 
