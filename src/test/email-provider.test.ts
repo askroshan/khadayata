@@ -154,7 +154,7 @@ describe("sendTransactionalEmail (verified Acumbamail primary, EmailIT fallback)
   const baseMessage = {
     fromName: "KhadayataOnline",
     fromEmail: "noreply@khadayataonline.com",
-    replyTo: "support@khadayataonline.com",
+    replyTo: "noreply@khadayataonline.com",
     to: ["member@example.com"],
     subject: "Welcome to KhadayataOnline",
     html: "<!DOCTYPE html><html><body><h1>Hi</h1></body></html>",

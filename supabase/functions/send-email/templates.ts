@@ -395,7 +395,7 @@ export function buildEmailHtml(template: EmailTemplate, vars: Record<string, str
       h1("Reset Your Password") +
       prt(["Hi ", name, { raw: ",<br/><br/>We received a request to reset your password. Click below to set a new password. This link expires in <strong>1 hour</strong>." }]) +
       btn("Reset Password", url) +
-      alert([{ raw: "<strong>Security Notice:</strong> If you did not request a password reset, please contact us at " }, { raw: '<a href="mailto:support@khadayataonline.com" style="color:' + AMBER + ';">support@khadayataonline.com</a>' }, { raw: " or call " + PHONE + "." }], "warning");
+      alert([{ raw: "<strong>Security Notice:</strong> If you did not request a password reset, please reach out via our " }, { raw: '<a href="' + WEBSITE + '/contact" style="color:' + AMBER + ';text-decoration:underline;">Contact Us form</a>' }, { raw: " or call " + PHONE + "." }], "warning");
     return { subject: "Password reset request — " + COMMUNITY_NAME, html: baseTemplate(content, "Reset your KhadayataOnline password.") };
   }
 
@@ -421,7 +421,7 @@ export function buildEmailHtml(template: EmailTemplate, vars: Record<string, str
       h1("Verification Update") +
       prt(["Hi ", name, { raw: ",<br/><br/>After reviewing your verification submission, we were unable to approve it at this time." }]) +
       (vars.notes ? alert([{ raw: "<strong>Reason:</strong> " }, vars.notes], "error") : "") +
-      prich(["You may resubmit with updated documentation. If you believe this was an error, please contact your chapter admin or email ", { raw: '<a href="mailto:support@khadayataonline.com">support@khadayataonline.com</a>.' }]) +
+      prich(["You may resubmit with updated documentation. If you believe this was an error, please contact your chapter admin or reach out via our ", { raw: '<a href="' + WEBSITE + '/contact" style="color:' + ACCENT + ';text-decoration:underline;">Contact Us form</a>.' }]) +
       btn("Resubmit Verification", WEBSITE + "/settings?tab=verification");
     return { subject: "Verification update — action required — " + COMMUNITY_NAME, html: baseTemplate(content, "An update on your KhadayataOnline verification.") };
   }
@@ -923,7 +923,7 @@ export function buildEmailHtml(template: EmailTemplate, vars: Record<string, str
       h1("Thank You for Reaching Out") +
       prt(["Hi ", name, { raw: ",<br/><br/>We have received your message and will respond within 2-3 business days." }]) +
       (vars.message_preview ? label("Your Message") + quote(vars.message_preview) : "") +
-      prich(["For urgent matters:", { raw: "<br/><strong>Phone:</strong> " + PHONE + "<br/><strong>Email:</strong> " }, { raw: '<a href="mailto:support@khadayataonline.com">support@khadayataonline.com</a>' }], "font-size:14px;");
+      prich(["For urgent matters:", { raw: "<br/><strong>Phone:</strong> " + PHONE + "<br/><strong>Support:</strong> " }, { raw: '<a href="' + WEBSITE + '/contact" style="color:' + ACCENT + ';text-decoration:underline;">Contact Us form</a>' }], "font-size:14px;");
     return { subject: "We received your message — " + COMMUNITY_NAME, html: baseTemplate(content, "We received your message and will respond shortly.") };
   }
 
@@ -1079,7 +1079,7 @@ export function buildEmailHtml(template: EmailTemplate, vars: Record<string, str
       alert("For your security, please sign in with your temporary password above and update your password right away. You can also update your photo, bio, and partner preferences anytime.", "info") +
       pt("Click below to sign in and review or update your matrimonial profile:") +
       btn("Sign In & Update My Profile", profileUrl) +
-      p("Need help? Reply to this email or contact roshan@khadayataonline.com.", "font-size:13px;color:" + TEXT_FAINT + ";margin-top:16px;");
+      prich(["Need help? Please reach out via our ", { raw: '<a href="' + WEBSITE + '/contact" style="color:' + ACCENT + ';text-decoration:underline;">Contact Us form</a>.' }], "font-size:13px;color:" + TEXT_FAINT + ";margin-top:16px;");
     return {
       subject: "Action Required: Review Your Khadayata NRI Matrimonial Profile — " + COMMUNITY_NAME,
       html: baseTemplate(content, "Your Khadayata NRI Matrimonial profile is ready. Sign in with your temporary password to review and update."),
