@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from datetime import date, datetime, timezone
 from typing import Any
 
 COUNTRY_DIAL_CODES: dict[str, str] = {
@@ -61,6 +62,20 @@ KNOWN_COUNTRY_PREFIXES: tuple[str, ...] = (
 
 TRUNK_ZERO_CODES = {"44", "61", "64", "49", "33"}
 NULL_LIKE_TEXT = {"", "none", "nan", "null", "undefined"}
+MONTH_NAMES = (
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+)
 
 
 def _clean_text(value: Any) -> str | None:
@@ -267,6 +282,66 @@ def _add_field(target: list[tuple[str, str]], label: str, value: Any) -> None:
         target.append((label, text))
 
 
+def _parse_full_dob_date(dob: str | None) -> date | None:
+    text = _clean_text(dob)
+    if not text:
+        return None
+    for fmt in ("%Y-%m-%d", "%m/%d/%Y", "%d/%m/%Y"):
+        try:
+            return datetime.strptime(text[:10], fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
+def _to_int_in_range(val: Any, min_val: int, max_val: int) -> int | None:
+    if val is None or isinstance(val, bool):
+        return None
+    try:
+        n = int(val)
+        return n if min_val <= n <= max_val else None
+    except (TypeError, ValueError):
+        return None
+
+
+def compute_member_age(member: dict[str, Any] | None, today: date | None = None) -> int | None:
+    """Compute age from full dob if present, else birth_year (+ optional birth_month)."""
+    if not isinstance(member, dict):
+        return None
+    ref = today or datetime.now(timezone.utc).date()
+
+    dob_date = _parse_full_dob_date(member.get("dob"))
+    if dob_date is not None:
+        age = ref.year - dob_date.year - ((ref.month, ref.day) < (dob_date.month, dob_date.day))
+        return age if 15 <= age <= 100 else None
+
+    birth_year = _to_int_in_range(member.get("birth_year"), 1900, 2100)
+    if birth_year is None:
+        return None
+    birth_month = _to_int_in_range(member.get("birth_month"), 1, 12)
+    age = ref.year - birth_year
+    if birth_month is not None and ref.month < birth_month:
+        age -= 1
+    return age if 15 <= age <= 100 else None
+
+
+def format_birth_field(member: dict[str, Any] | None) -> tuple[str, str] | None:
+    """Return canonical birth display tuple: Date of Birth > Birth Month & Year > Year of Birth."""
+    if not isinstance(member, dict):
+        return None
+    dob_date = _parse_full_dob_date(member.get("dob"))
+    if dob_date is not None:
+        return ("Date of Birth", dob_date.strftime("%Y-%m-%d"))
+
+    birth_year = _to_int_in_range(member.get("birth_year"), 1900, 2100)
+    if birth_year is None:
+        return None
+    birth_month = _to_int_in_range(member.get("birth_month"), 1, 12)
+    if birth_month is not None:
+        return ("Birth Month & Year", f"{MONTH_NAMES[birth_month - 1]} {birth_year}")
+    return ("Year of Birth", str(birth_year))
+
+
 def build_profile_sections(profile: dict[str, Any], age: int | None) -> dict[str, list[tuple[str, str]]]:
     """Return ordered (label, value) pairs grouped by Personal, Career/Lifestyle, and Family/Partner."""
     member = profile.get("member") or {}
@@ -280,10 +355,13 @@ def build_profile_sections(profile: dict[str, Any], age: int | None) -> dict[str
     whatsapp_display = format_phone_field(raw_whatsapp, country=country, sibling_raws=sibling_raws)
     parent_display = format_phone_field(raw_parent, country=country, sibling_raws=sibling_raws)
 
+    birth_pair = format_birth_field(member)
+
     personal: list[tuple[str, str]] = []
     _add_field(personal, "Age", f"{age} yrs" if age else None)
     _add_field(personal, "Gender", member.get("gender"))
-    _add_field(personal, "Date of Birth", member.get("dob"))
+    if birth_pair:
+        _add_field(personal, birth_pair[0], birth_pair[1])
     _add_field(personal, "Marital Status", profile.get("marital_status"))
     _add_field(personal, "Current City", profile.get("current_city"))
     _add_field(personal, "Current State", profile.get("current_state"))

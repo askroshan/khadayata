@@ -2636,6 +2636,8 @@ export type Database = {
           last_name: string
           gender: string | null
           dob: string | null
+          birth_year: number | null
+          birth_month: number | null
           birth_place: string | null
           photo_url: string | null
           deceased: boolean
@@ -2667,6 +2669,8 @@ export type Database = {
           last_name?: string
           gender?: string | null
           dob?: string | null
+          birth_year?: number | null
+          birth_month?: number | null
           birth_place?: string | null
           photo_url?: string | null
           deceased?: boolean
@@ -2698,6 +2702,8 @@ export type Database = {
           last_name?: string | null
           gender?: string | null
           dob?: string | null
+          birth_year?: number | null
+          birth_month?: number | null
           birth_place?: string | null
           photo_url?: string | null
           deceased?: boolean | null

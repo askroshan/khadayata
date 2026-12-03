@@ -36,7 +36,7 @@ function ProfileCard({
   profile: MatrimonialProfile; score: number | null; alreadySent: boolean; onSendIntro: () => void; sending: boolean; myProfile: MatrimonialProfile | null | undefined; onRishta?: () => void; isShortlisted?: boolean; onToggleShortlist?: () => void;
 }) {
   const m = profile.member;
-  const age = computeAge(m?.dob ?? null);
+  const age = computeAge(m);
   const height = cmToFeetInches(profile.height_cm);
   const gotraWarn = myProfile ? hasGotraConflict(myProfile, profile) : false;
   const ekdaWarn = myProfile ? hasEkdaConflict(myProfile, profile) : false;
@@ -169,7 +169,7 @@ export default function Matrimonial() {
     queryFn: async () => {
       const { data } = await supabase
         .from("matrimonial_profiles")
-        .select("*, member:members!matrimonial_profiles_member_id_fkey(id, global_id, first_name, last_name, gender, dob, photo_url, chapters(name))")
+        .select("*, member:members!matrimonial_profiles_member_id_fkey(id, global_id, first_name, last_name, gender, dob, birth_year, birth_month, photo_url, chapters(name))")
         .neq("member_id", member?.id ?? "")
         .eq("is_deleted", false)
         .order("created_at", { ascending: false });
@@ -246,7 +246,7 @@ export default function Matrimonial() {
     queryFn: async () => {
       const { data } = await supabase
         .from("matrimonial_profiles")
-        .select("*, member:members!matrimonial_profiles_member_id_fkey(id, first_name, last_name, gender, dob, photo_url, chapters(name))")
+        .select("*, member:members!matrimonial_profiles_member_id_fkey(id, first_name, last_name, gender, dob, birth_year, birth_month, photo_url, chapters(name))")
         .order("created_at", { ascending: false });
       return (data ?? []) as MatrimonialProfile[];
     },
@@ -346,7 +346,7 @@ export default function Matrimonial() {
     // Age range
     if (filters.minAge || filters.maxAge) {
       list = list.filter(p => {
-        const age = computeAge(p.member?.dob ?? null);
+        const age = computeAge(p.member);
         if (!age) return false;
         if (filters.minAge && age < Number(filters.minAge)) return false;
         if (filters.maxAge && age > Number(filters.maxAge)) return false;

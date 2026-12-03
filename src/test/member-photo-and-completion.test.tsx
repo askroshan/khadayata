@@ -24,6 +24,9 @@ const mockMemberState: {
     onboarding_completed: boolean;
     chapter_id: string | null;
     photo_url: string | null;
+    dob?: string | null;
+    birth_year?: number | null;
+    birth_month?: number | null;
     global_id: string | null;
     verification_level: number;
   } | null;
@@ -132,29 +135,54 @@ describe("profile-completion helpers", () => {
         onboarding_completed: true,
         chapter_id: "ch-1",
         photo_url: null,
+        dob: "1996-05-15",
         global_id: "KHD-USTXDAL-26-000001-H",
         verification_level: 1,
       }),
     ).toEqual({
       needsOnboardingOrChapter: false,
       needsPhoto: true,
+      needsDob: false,
       needsProfile: true,
       needsGlobalId: false,
     });
   });
 
-  it("getInterstitialRequirements marks everything complete when onboarding, chapter, photo, and verification exist", () => {
+  it("getInterstitialRequirements marks needsDob when only partial birth_year was imported", () => {
     expect(
       getInterstitialRequirements({
         onboarding_completed: true,
         chapter_id: "ch-1",
         photo_url: "https://cdn.example.com/a.webp",
+        dob: null,
+        birth_year: 1996,
+        birth_month: null,
         global_id: "KHD-USTXDAL-26-000001-H",
         verification_level: 1,
       }),
     ).toEqual({
       needsOnboardingOrChapter: false,
       needsPhoto: false,
+      needsDob: true,
+      needsProfile: true,
+      needsGlobalId: false,
+    });
+  });
+
+  it("getInterstitialRequirements marks everything complete when onboarding, chapter, photo, full dob, and verification exist", () => {
+    expect(
+      getInterstitialRequirements({
+        onboarding_completed: true,
+        chapter_id: "ch-1",
+        photo_url: "https://cdn.example.com/a.webp",
+        dob: "1996-05-15",
+        global_id: "KHD-USTXDAL-26-000001-H",
+        verification_level: 1,
+      }),
+    ).toEqual({
+      needsOnboardingOrChapter: false,
+      needsPhoto: false,
+      needsDob: false,
       needsProfile: false,
       needsGlobalId: false,
     });
@@ -209,6 +237,7 @@ describe("ProfileCompletionInterstitial", () => {
       onboarding_completed: true,
       chapter_id: "ch-1",
       photo_url: null,
+      dob: "1996-05-15",
       global_id: "KHD-USTXDAL-26-000001-H",
       verification_level: 1,
     };
@@ -239,6 +268,7 @@ describe("ProfileCompletionInterstitial", () => {
       onboarding_completed: true,
       chapter_id: "ch-1",
       photo_url: "https://cdn.example.com/a.webp",
+      dob: "1996-05-15",
       global_id: "KHD-USTXDAL-26-000001-H",
       verification_level: 0,
     };
@@ -257,12 +287,13 @@ describe("ProfileCompletionInterstitial", () => {
     );
   });
 
-  it("does not auto-open when onboarding, chapter, photo, and verification are all complete", () => {
+  it("does not auto-open when onboarding, chapter, photo, full dob, and verification are all complete", () => {
     mockMemberState.member = {
       id: "m-1",
       onboarding_completed: true,
       chapter_id: "ch-1",
       photo_url: "https://cdn.example.com/a.webp",
+      dob: "1996-05-15",
       global_id: "KHD-USTXDAL-26-000001-H",
       verification_level: 1,
     };
@@ -274,5 +305,28 @@ describe("ProfileCompletionInterstitial", () => {
     );
 
     expect(screen.queryByText("Strengthen Your Khadayata Identity")).not.toBeInTheDocument();
+  });
+
+  it("prompts to Add Full Date of Birth when only partial birth_year is present", () => {
+    mockMemberState.member = {
+      id: "m-1",
+      onboarding_completed: true,
+      chapter_id: "ch-1",
+      photo_url: "https://cdn.example.com/a.webp",
+      dob: null,
+      birth_year: 1998,
+      birth_month: null,
+      global_id: "KHD-USTXDAL-26-000001-H",
+      verification_level: 1,
+    };
+
+    render(
+      <MemoryRouter>
+        <ProfileCompletionInterstitial />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText("Strengthen Your Khadayata Identity")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Add Full Date of Birth/i })).toHaveAttribute("href", "/profile");
   });
 });

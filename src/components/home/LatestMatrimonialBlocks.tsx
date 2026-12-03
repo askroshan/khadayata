@@ -99,7 +99,7 @@ export function LatestMatrimonialBlocks() {
       const selectCols = `
         id, created_at, current_city, current_state, country, visa_type, photos,
         member:members!matrimonial_profiles_member_id_fkey(
-          first_name, last_name, gender, dob, photo_url
+          first_name, last_name, gender, dob, birth_year, birth_month, photo_url
         )
       `;
       const [indiaRes, nriRes] = await Promise.all([

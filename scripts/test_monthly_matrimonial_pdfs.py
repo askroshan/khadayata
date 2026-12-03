@@ -7,10 +7,14 @@ import os
 import sys
 import unittest
 
+from datetime import date
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from matrimonial_pdf_helpers import (  # type: ignore[import-not-found]
     build_profile_sections,
+    compute_member_age,
+    format_birth_field,
     format_list_or_text,
     format_partner_age_range,
     format_phone_field,
@@ -190,6 +194,36 @@ class MatrimonialPdfHelpersTest(unittest.TestCase):
         self.assertIsNone(format_phone_field("", "USA"))
         self.assertIsNone(format_phone_field(None, "India"))
         self.assertIsNone(format_phone_field("12345", "USA"))
+
+    def test_birth_field_precedence_and_age_calculation(self) -> None:
+        ref = date(2026, 6, 15)
+
+        # 1. Full DOB provided -> Date of Birth + exact age
+        full_member = {"dob": "1996-05-12", "birth_year": 1996, "birth_month": 5}
+        self.assertEqual(format_birth_field(full_member), ("Date of Birth", "1996-05-12"))
+        self.assertEqual(compute_member_age(full_member, today=ref), 30)
+        self.assertEqual(compute_member_age({"dob": "1996-08-20"}, today=ref), 29)
+
+        # 2. Month + Year only (no full DOB) -> Birth Month & Year
+        ym_member = {"dob": None, "birth_year": 1996, "birth_month": 5}
+        self.assertEqual(format_birth_field(ym_member), ("Birth Month & Year", "May 1996"))
+        self.assertEqual(compute_member_age(ym_member, today=ref), 30)
+        self.assertEqual(compute_member_age({"dob": None, "birth_year": 1996, "birth_month": 9}, today=ref), 29)
+
+        # 3. Year only (no DOB, no Month) -> Year of Birth (never fabricates -01-01)
+        year_member = {"dob": None, "birth_year": 1998, "birth_month": None}
+        self.assertEqual(format_birth_field(year_member), ("Year of Birth", "1998"))
+        self.assertEqual(compute_member_age(year_member, today=ref), 28)
+
+        sections = build_profile_sections({"country": "USA", "member": year_member}, 28)
+        personal = section_map(sections["personal"])
+        self.assertEqual(personal.get("Year of Birth"), "1998")
+        self.assertNotIn("Date of Birth", personal)
+        self.assertNotIn("1998-01-01", " ".join(v for _, v in sections["personal"]))
+
+        # 4. Nothing provided -> omitted
+        self.assertIsNone(format_birth_field({"dob": None, "birth_year": None, "birth_month": None}))
+        self.assertIsNone(compute_member_age({}, today=ref))
 
 
 if __name__ == "__main__":

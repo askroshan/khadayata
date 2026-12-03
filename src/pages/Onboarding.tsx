@@ -1,8 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { useMember, useChapters } from "@/hooks/useMember";
 import { supabase } from "@/integrations/supabase/client";
+import { cleanMemberNameParts } from "@/lib/member-name";
+import { formatMemberBirthDisplay } from "@/lib/member-dob";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -60,6 +62,7 @@ export default function Onboarding() {
   const [gradYear, setGradYear] = useState("");
   const [skills, setSkills] = useState("");
   const [languages, setLanguages] = useState("");
+  const [prefilled, setPrefilled] = useState(false);
   const [privacy, setPrivacy] = useState<Record<string, string>>({
     dob: "members",
     phone: "private",
@@ -67,6 +70,22 @@ export default function Onboarding() {
     birth_place: "members",
     employment: "public",
   });
+
+  useEffect(() => {
+    if (!member || prefilled) return;
+    const cleaned = cleanMemberNameParts(member);
+    if (member.chapter_id) setChapterId(member.chapter_id);
+    if (cleaned.firstName) setFirstName(cleaned.firstName);
+    if (cleaned.lastName) setLastName(cleaned.lastName);
+    if (member.middle_names) setMiddleNames(member.middle_names);
+    if (member.gender) setGender(member.gender);
+    if (member.dob) setDob(member.dob);
+    if (member.birth_place) setBirthPlace(member.birth_place);
+    if ((member as Record<string, unknown>).ekda) {
+      setEkda(String((member as Record<string, unknown>).ekda));
+    }
+    setPrefilled(true);
+  }, [member, prefilled]);
 
   if (authLoading || memberLoading) {
     return (
@@ -88,6 +107,10 @@ export default function Onboarding() {
     }
     if (step === 1 && (!firstName.trim() || !lastName.trim())) {
       toast({ title: "First and last name are required", variant: "destructive" });
+      return;
+    }
+    if (step === 1 && !dob) {
+      toast({ title: "Date of Birth is required", variant: "destructive" });
       return;
     }
     if (step === 1 && !phone.trim()) {
@@ -298,8 +321,16 @@ export default function Onboarding() {
                   </Select>
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="dob">Date of Birth</Label>
-                  <Input id="dob" type="date" value={dob} onChange={(e) => setDob(e.target.value)} />
+                  <Label htmlFor="dob">Date of Birth *</Label>
+                  <Input id="dob" type="date" value={dob} onChange={(e) => setDob(e.target.value)} required />
+                  {!dob && (() => {
+                    const partialBirth = formatMemberBirthDisplay(member);
+                    return partialBirth ? (
+                      <p className="text-xs text-muted-foreground">
+                        Imported {partialBirth.label}: {partialBirth.value} — please enter your full date of birth.
+                      </p>
+                    ) : null;
+                  })()}
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="birthPlace">Birth Place</Label>

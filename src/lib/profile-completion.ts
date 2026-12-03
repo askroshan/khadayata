@@ -1,8 +1,12 @@
+import { hasFullDob } from "@/lib/member-dob";
+
 export interface MemberCompletionSnapshot {
   first_name?: string | null;
   last_name?: string | null;
   gender?: string | null;
   dob?: string | null;
+  birth_year?: number | null;
+  birth_month?: number | null;
   chapter_id?: string | null;
   birth_place?: string | null;
   photo_url?: string | null;
@@ -14,6 +18,7 @@ export interface MemberCompletionSnapshot {
 export interface InterstitialRequirements {
   needsOnboardingOrChapter: boolean;
   needsPhoto: boolean;
+  needsDob: boolean;
   needsProfile: boolean;
   needsGlobalId: boolean;
 }
@@ -47,18 +52,20 @@ export function getInterstitialRequirements(
 ): InterstitialRequirements {
   const needsOnboardingOrChapter = !member?.onboarding_completed || !member?.chapter_id;
   const needsPhoto = !hasMemberPhoto(member);
-  const needsProfile = needsOnboardingOrChapter || needsPhoto;
+  const needsDob = !hasFullDob(member);
+  const needsProfile = needsOnboardingOrChapter || needsPhoto || needsDob;
   const needsGlobalId = !member?.global_id || (member?.verification_level ?? 0) < 1;
 
   return {
     needsOnboardingOrChapter,
     needsPhoto,
+    needsDob,
     needsProfile,
     needsGlobalId,
   };
 }
 
-/** Computes profile completeness across 14 required fields, including profile photo. */
+/** Computes profile completeness across 14 required fields, including profile photo and full DOB. */
 export function calculateProfileCompleteness(
   input: ProfileCompletenessInput,
 ): ProfileCompletenessResult {
@@ -68,7 +75,7 @@ export function calculateProfileCompleteness(
     Boolean(m?.first_name),
     Boolean(m?.last_name),
     Boolean(m?.gender),
-    Boolean(m?.dob),
+    hasFullDob(m),
     Boolean(m?.chapter_id),
     Boolean(m?.birth_place),
     hasPhoto,

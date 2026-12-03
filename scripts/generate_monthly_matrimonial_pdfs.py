@@ -44,7 +44,7 @@ from PIL import ImageOps
 from PIL.Image import Resampling
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from matrimonial_pdf_helpers import build_profile_sections
+from matrimonial_pdf_helpers import build_profile_sections, compute_member_age
 from reportlab.lib.colors import black, blue
 from reportlab.lib.enums import TA_CENTER, TA_LEFT
 from reportlab.lib.pagesizes import A4
@@ -109,18 +109,12 @@ def normalize_gender(gender: str | None) -> str | None:
     return None
 
 
-def compute_age(dob: str | None) -> int | None:
-    if not dob:
+def compute_age(member_or_dob: dict[str, Any] | str | None) -> int | None:
+    if isinstance(member_or_dob, dict):
+        return compute_member_age(member_or_dob)
+    if not member_or_dob:
         return None
-    for fmt in ("%Y-%m-%d", "%m/%d/%Y", "%d/%m/%Y"):
-        try:
-            dt = datetime.strptime(dob[:10], fmt)
-            today = datetime.now(timezone.utc)
-            age = today.year - dt.year - ((today.month, today.day) < (dt.month, dt.day))
-            return age if 15 <= age <= 100 else None
-        except ValueError:
-            continue
-    return None
+    return compute_member_age({"dob": member_or_dob})
 
 
 def is_excluded_member(member: dict[str, Any]) -> bool:
@@ -174,7 +168,7 @@ def categorize_profiles(profiles: list[dict[str, Any]]) -> dict[str, list[dict[s
     for key in buckets:
         buckets[key].sort(
             key=lambda item: (
-                compute_age((item.get("member") or {}).get("dob")) or 999,
+                compute_member_age(item.get("member") or {}) or 999,
                 ((item.get("member") or {}).get("first_name") or "").strip().lower(),
             )
         )
@@ -203,7 +197,7 @@ def fetch_supabase_data(supabase_url: str, service_role_key: str) -> tuple[list[
     profiles_url = (
         f"{supabase_url.rstrip('/')}/rest/v1/matrimonial_profiles"
         "?select=*,member:members!matrimonial_profiles_member_id_fkey("
-        "id,global_id,first_name,last_name,gender,dob,photo_url,social_links,chapters(name))"
+        "id,global_id,first_name,last_name,gender,dob,birth_year,birth_month,photo_url,social_links,chapters(name))"
         "&is_deleted=eq.false"
         "&limit=5000"
     )
@@ -341,7 +335,7 @@ def build_category_pdf(
     for idx, p in enumerate(profiles, start=1):
         m = p.get("member") or {}
         full_name = f"{m.get('first_name') or ''} {m.get('last_name') or ''}".strip() or "Community Member"
-        age = compute_age(m.get("dob"))
+        age = compute_member_age(m)
         photo_url = m.get("photo_url") or (p.get("photos") or [None])[0]
         photo_buf = fetch_optimized_photo(photo_url)
 

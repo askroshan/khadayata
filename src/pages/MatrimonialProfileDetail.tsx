@@ -32,6 +32,7 @@ import {
 } from "@/lib/member-photo-sync";
 import { safeErrorMessage } from "@/lib/error-utils";
 import { formatMemberName } from "@/lib/member-name";
+import { formatMemberBirthDisplay } from "@/lib/member-dob";
 
 const COUNTRY_DIAL_CODES: Record<string, string> = {
   usa: "1",
@@ -183,7 +184,7 @@ export default function MatrimonialProfileDetail() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("matrimonial_profiles")
-        .select("*, member:members!matrimonial_profiles_member_id_fkey(id, global_id, first_name, last_name, gender, dob, photo_url, updated_at, social_links, chapters(name))")
+        .select("*, member:members!matrimonial_profiles_member_id_fkey(id, global_id, first_name, last_name, gender, dob, birth_year, birth_month, photo_url, updated_at, social_links, chapters(name))")
         .eq("id", id!)
         .eq("is_deleted", false)
         .maybeSingle();
@@ -199,7 +200,8 @@ export default function MatrimonialProfileDetail() {
 
   const m = profile?.member;
   const fullName = `${m?.first_name ?? ""} ${m?.last_name ?? ""}`.trim() || "Matrimonial Profile";
-  const age = computeAge(m?.dob ?? null);
+  const age = computeAge(m);
+  const birthDisplay = formatMemberBirthDisplay(m);
   const heightDisplay = profile?.height_cm
     ? `${profile.height_cm} cm (${cmToFeetInches(profile.height_cm)})`
     : null;
@@ -620,6 +622,7 @@ export default function MatrimonialProfileDetail() {
                 </CardHeader>
                 <CardContent>
                   <DetailRow label="Global ID" value={m?.global_id} />
+                  {birthDisplay && <DetailRow label={birthDisplay.label} value={birthDisplay.value} />}
                   <DetailRow label="Last Active" value={lastActive} />
                   <DetailRow label="Birth Country" value={profile.birth_country} />
                   <DetailRow label="Passport / Citizenship" value={profile.citizenship} />

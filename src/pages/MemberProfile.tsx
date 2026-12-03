@@ -13,13 +13,13 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, Dialog
 import { useToast } from "@/hooks/use-toast";
 import { Shield, MapPin, Briefcase, GraduationCap, Heart, Users, ChevronUp, ChevronDown, CreditCard as Edit, UserCheck, UserX, FileText, ClipboardList, Pencil, MessageCircle } from "lucide-react";
 import { useState } from "react";
-import { format, parseISO } from "date-fns";
 import { useMember } from "@/hooks/useMember";
 import { usePermissions, useRoles } from "@/hooks/useRoles";
 import { ReportDialog } from "@/components/ReportDialog";
 import { FamilyTree } from "@/components/profile/FamilyTree";
 import { SakhaEndorsement } from "@/components/profile/SakhaEndorsement";
 import { cleanMemberNameParts, formatMemberName, getMemberInitials } from "@/lib/member-name";
+import { formatMemberBirthDisplay } from "@/lib/member-dob";
 
 export default function MemberProfile() {
   const { id } = useParams<{ id: string }>();
@@ -615,7 +615,11 @@ export default function MemberProfile() {
           <CardHeader><CardTitle className="text-lg font-display">Personal Details</CardTitle></CardHeader>
           <CardContent className="grid gap-3 sm:grid-cols-2 text-sm">
             {member.gender && <div><span className="text-muted-foreground">Gender</span><p>{member.gender}</p></div>}
-            {canSeeField("dob") && member.dob && <div><span className="text-muted-foreground">Date of Birth</span><p>{format(parseISO(member.dob), "d MMMM yyyy")}</p></div>}
+            {(() => {
+              const birthDisplay = canSeeField("dob") ? formatMemberBirthDisplay(member) : null;
+              if (!birthDisplay) return null;
+              return <div><span className="text-muted-foreground">{birthDisplay.label}</span><p>{birthDisplay.value}</p></div>;
+            })()}
             {canSeeField("birth_place") && member.birth_place && <div><span className="text-muted-foreground">Birth Place</span><p>{member.birth_place}</p></div>}
           </CardContent>
         </Card>

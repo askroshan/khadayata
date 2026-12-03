@@ -86,20 +86,54 @@ function sqlStr(val) {
   return `'${String(val).replace(/'/g, "''")}'`;
 }
 
-function parseDob(rawDob, yearBorn) {
+const MONTH_MAP = {
+  jan: 1, january: 1, feb: 2, february: 2, mar: 3, march: 3,
+  apr: 4, april: 4, may: 5, jun: 6, june: 6,
+  jul: 7, july: 7, aug: 8, august: 8, sep: 9, sept: 9, september: 9,
+  oct: 10, october: 10, nov: 11, november: 11, dec: 12, december: 12,
+};
+
+function parseMonthNumber(rawMonth) {
+  const s = (rawMonth || "").trim().toLowerCase();
+  if (!s) return null;
+  if (/^\d{1,2}$/.test(s)) {
+    const n = Number(s);
+    return n >= 1 && n <= 12 ? n : null;
+  }
+  return MONTH_MAP[s] ?? null;
+}
+
+function parseSheetBirth(rawDob, monthBorn, yearBorn) {
   if (rawDob) {
-    // Handle MM/DD/YYYY
-    const m = rawDob.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    // Handle MM/DD/YYYY or YYYY-MM-DD full date of birth only
+    const m = rawDob.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
     if (m) {
-      const mm = m[1].padStart(2, "0");
-      const dd = m[2].padStart(2, "0");
-      const yyyy = m[3];
-      if (Number(mm) >= 1 && Number(mm) <= 12 && Number(dd) >= 1 && Number(dd) <= 31) {
-        return `${yyyy}-${mm}-${dd}`;
+      const mm = Number(m[1]), dd = Number(m[2]), yyyy = Number(m[3]);
+      if (yyyy >= 1900 && yyyy <= 2100 && mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31) {
+        return {
+          dob: `${yyyy}-${String(mm).padStart(2, "0")}-${String(dd).padStart(2, "0")}`,
+          birthYear: yyyy,
+          birthMonth: mm,
+        };
+      }
+    }
+    const iso = rawDob.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (iso) {
+      const yyyy = Number(iso[1]), mm = Number(iso[2]), dd = Number(iso[3]);
+      if (yyyy >= 1900 && yyyy <= 2100 && mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31) {
+        return { dob: rawDob.trim(), birthYear: yyyy, birthMonth: mm };
       }
     }
   }
-  return null;
+  const yMatch = (yearBorn || "").trim().match(/^(\d{4})$/);
+  if (!yMatch) return { dob: null, birthYear: null, birthMonth: null };
+  const yyyy = Number(yMatch[1]);
+  if (yyyy < 1900 || yyyy > 2100) return { dob: null, birthYear: null, birthMonth: null };
+  return {
+    dob: null,
+    birthYear: yyyy,
+    birthMonth: parseMonthNumber(monthBorn),
+  };
 }
 
 function normalizeState(raw) {
@@ -216,7 +250,9 @@ async function main() {
       if (gFiltered.length > 0) pool = gFiltered;
     }
     if (pool.length > 1 && sYear) {
-      const yFiltered = pool.filter((c) => c.dob && String(c.dob).startsWith(sYear));
+      const yFiltered = pool.filter(
+        (c) => (c.birth_year && String(c.birth_year) === sYear) || (c.dob && String(c.dob).startsWith(sYear)),
+      );
       if (yFiltered.length > 0) pool = yFiltered;
     }
     if (pool.length > 1 && sCity) {
@@ -381,11 +417,18 @@ async function main() {
       );
     }
 
-    // 4. Backfill exact DOB on members if available in India sheet
-    const exactDob = parseDob(r["Date of Birth"], r["Year Born"]);
-    if (exactDob && (!db.dob || String(db.dob).endsWith("-01-01"))) {
+    // 4. Backfill birth date / month / year cleanly without fabricating -01-01 dates
+    const parsedBirth = parseSheetBirth(r["Date of Birth"], r["Month Born"], r["Year Born"]);
+    if (parsedBirth.dob && !db.dob) {
       dobBackfilled++;
-      sqlLines.push(`UPDATE public.members SET dob = ${sqlStr(exactDob)} WHERE id = ${sqlStr(db.member_id)};`);
+      sqlLines.push(
+        `UPDATE public.members SET dob = ${sqlStr(parsedBirth.dob)} WHERE id = ${sqlStr(db.member_id)} AND dob IS NULL;`,
+      );
+    } else if (!parsedBirth.dob && !db.dob && parsedBirth.birthYear) {
+      dobBackfilled++;
+      sqlLines.push(
+        `UPDATE public.members SET birth_year = ${parsedBirth.birthYear}, birth_month = ${parsedBirth.birthMonth ?? "NULL"} WHERE id = ${sqlStr(db.member_id)} AND dob IS NULL;`,
+      );
     }
 
     // 5. Backfill LinkedIn into members.social_links (single source of truth)

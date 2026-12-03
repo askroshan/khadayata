@@ -282,7 +282,11 @@ function disambiguateNriCandidates(pool, candidate) {
   }
 
   if (filtered.length > 1 && candidate.yearBorn) {
-    const yFiltered = filtered.filter((r) => r.dob && String(r.dob).startsWith(candidate.yearBorn));
+    const yFiltered = filtered.filter(
+      (r) =>
+        (r.birth_year && String(r.birth_year) === candidate.yearBorn) ||
+        (r.dob && String(r.dob).startsWith(candidate.yearBorn)),
+    );
     if (yFiltered.length > 0) filtered = yFiltered;
   }
 

@@ -8,7 +8,7 @@ import { Heart, Shield, User, MapPin, GraduationCap, Briefcase, Ruler, Scale, Ut
 
 export function ProfileDetailDialog({ profile, children }: { profile: MatrimonialProfile; children: React.ReactNode }) {
   const m = profile.member;
-  const age = computeAge(m?.dob ?? null);
+  const age = computeAge(m);
   const height = cmToFeetInches(profile.height_cm);
   const prefs = profile.preferences as Record<string, unknown>;
   const photoSrc = resolveMemberPhotoUrl(m?.photo_url, profile.photos);

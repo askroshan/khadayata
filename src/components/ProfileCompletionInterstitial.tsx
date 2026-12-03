@@ -20,8 +20,9 @@ export function ProfileCompletionInterstitial() {
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
 
-  const { needsOnboardingOrChapter, needsPhoto, needsProfile, needsGlobalId } =
+  const { needsOnboardingOrChapter, needsPhoto, needsDob, needsProfile, needsGlobalId } =
     getInterstitialRequirements(member);
+  const needsProfileOrDob = needsOnboardingOrChapter || needsDob;
   const shouldShowInterstitial = needsProfile || needsGlobalId;
 
   useEffect(() => {
@@ -82,14 +83,16 @@ export function ProfileCompletionInterstitial() {
             <div className="flex-1 min-w-0">
               <div className="flex items-center justify-between gap-2">
                 <p className="text-sm font-semibold text-foreground">Complete Profile &amp; Join a Local Chapter</p>
-                {!needsOnboardingOrChapter && <Badge variant="outline" className="text-[10px] text-success border-success/40">Done</Badge>}
+                {!needsProfileOrDob && <Badge variant="outline" className="text-[10px] text-success border-success/40">Done</Badge>}
               </div>
               <p className="text-xs text-muted-foreground mt-0.5">
-                Keep your details up to date and connect with your city or regional chapter.
+                {needsDob && !needsOnboardingOrChapter
+                  ? "Add your full Date of Birth on your profile and keep your local chapter details up to date."
+                  : "Keep your details up to date and connect with your city or regional chapter."}
               </p>
               <Button asChild size="sm" variant="link" className="h-auto p-0 mt-1 text-xs" onClick={handleClose}>
                 <Link to={member?.onboarding_completed ? "/profile" : "/onboarding"}>
-                  {member?.onboarding_completed ? "Update Profile & Chapter" : "Complete Onboarding"} <ArrowRight className="w-3 h-3 ml-1" />
+                  {member?.onboarding_completed ? (needsDob ? "Add Full Date of Birth" : "Update Profile & Chapter") : "Complete Onboarding"} <ArrowRight className="w-3 h-3 ml-1" />
                 </Link>
               </Button>
             </div>

@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Heart, Search, MapPin, GraduationCap, Lock, ArrowRight, User, Users, Star } from "lucide-react";
 import LoginGate from "@/components/LoginGate";
 import { resolveMemberPhotoUrl } from "@/lib/member-photo";
+import { computeMemberAge, type MemberBirthInfo } from "@/lib/member-dob";
 import { isE2ETestMember, isPlaceholderMemberName } from "@/lib/test-members";
 
 const LOGO = "/Screenshot_2026-03-16_at_9.18.14_AM.png";
@@ -39,7 +40,7 @@ export default function PublicMatrimonial() {
           position_title, current_city, current_state, country, citizenship,
           hobbies, photos, verified, manglik, ekda,
           member:members!matrimonial_profiles_member_id_fkey(
-            id, first_name, last_name, gender, dob, photo_url,
+            id, first_name, last_name, gender, dob, birth_year, birth_month, photo_url,
             chapters(name)
           )
         `)
@@ -68,11 +69,7 @@ export default function PublicMatrimonial() {
     return matchesSearch && matchesGender && matchesDiet && matchesMarital;
   });
 
-  const getAge = (dob: string | null) => {
-    if (!dob) return null;
-    const diff = Date.now() - new Date(dob).getTime();
-    return Math.floor(diff / (1000 * 60 * 60 * 24 * 365.25));
-  };
+  const getAge = (birthInfo: MemberBirthInfo | null | undefined) => computeMemberAge(birthInfo);
 
   const getInitials = (member: { first_name: string | null; last_name: string | null } | null) =>
     `${member?.first_name?.[0] ?? ""}${member?.last_name?.[0] ?? ""}`.toUpperCase();
@@ -206,8 +203,8 @@ export default function PublicMatrimonial() {
           ) : (
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))", gap: 20 }}>
               {filtered.map(p => {
-                const member = p.member as { first_name: string | null; last_name: string | null; dob: string | null; gender: string | null; photo_url: string | null; chapters: { name: string } | null } | null;
-                const age = getAge(member?.dob);
+                const member = p.member as { first_name: string | null; last_name: string | null; dob: string | null; birth_year?: number | null; birth_month?: number | null; gender: string | null; photo_url: string | null; chapters: { name: string } | null } | null;
+                const age = getAge(member);
                 const gender = member?.gender;
                 const initials = getInitials(member);
                 const accentColor = gender === "female" ? "#C0392B" : "#2C3E50";

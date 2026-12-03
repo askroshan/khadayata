@@ -21,10 +21,10 @@ import { QRCodeDisplay } from "@/components/QRCodeDisplay";
 import { PhoneField } from "@/components/profile/PhoneField";
 import { FamilyInviteDialog, PendingInvitationsList } from "@/components/profile/FamilyInviteDialog";
 import { User, Briefcase, GraduationCap, Users, Shield, QrCode, CreditCard as Edit, Check, X, Plus, Trash2, MapPin, Award, Heart, ArrowRight } from "lucide-react";
-import { format } from "date-fns";
 import { resolveChapterSlug } from "@/lib/chapter-nav-utils";
 import { calculateProfileCompleteness } from "@/lib/profile-completion";
 import { syncMemberPhotoEverywhere } from "@/lib/member-photo-sync";
+import { formatMemberBirthDisplay } from "@/lib/member-dob";
 
 const GENDERS = ["Male", "Female", "Other", "Prefer not to say"];
 
@@ -366,6 +366,14 @@ export default function Profile() {
                 <div>
                   <Label className="text-xs">Date of Birth</Label>
                   <Input type="date" value={editData.dob ?? member?.dob ?? ""} onChange={(e) => setEditData({ ...editData, dob: e.target.value })} />
+                  {!member?.dob && (() => {
+                    const partialBirth = formatMemberBirthDisplay(member);
+                    return partialBirth ? (
+                      <p className="text-[11px] text-muted-foreground mt-1">
+                        Imported {partialBirth.label}: {partialBirth.value} — please enter your full date of birth.
+                      </p>
+                    ) : null;
+                  })()}
                 </div>
                 <div>
                   <Label className="text-xs">Birth Place</Label>
@@ -546,7 +554,20 @@ export default function Profile() {
           <CardHeader><CardTitle className="font-display flex items-center gap-2"><User className="w-5 h-5 text-primary" />Personal</CardTitle></CardHeader>
           <CardContent className="grid gap-3 sm:grid-cols-2 text-sm">
             <div><span className="text-muted-foreground">Gender</span><p>{member?.gender ?? "—"}</p></div>
-            <div><span className="text-muted-foreground">Date of Birth</span><p>{member?.dob ? format(new Date(member.dob), "d MMMM yyyy") : "—"}</p></div>
+            {(() => {
+              const birthDisplay = formatMemberBirthDisplay(member);
+              return (
+                <div>
+                  <span className="text-muted-foreground">{birthDisplay?.label ?? "Date of Birth"}</span>
+                  <p>
+                    {birthDisplay?.value ?? "—"}
+                    {birthDisplay?.isPartial && (
+                      <span className="ml-1.5 text-xs text-muted-foreground">(Full DOB needed)</span>
+                    )}
+                  </p>
+                </div>
+              );
+            })()}
             <div><span className="text-muted-foreground">Birth Place</span><p>{member?.birth_place ?? "—"}</p></div>
             <div><span className="text-muted-foreground">Ekda</span><p>{(member as Record<string, unknown>)?.ekda as string ?? "—"}</p></div>
             <div><span className="text-muted-foreground">Kuldevi</span><p>{(member as Record<string, unknown>)?.kuldevi as string ?? "—"}</p></div>

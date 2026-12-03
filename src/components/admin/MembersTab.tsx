@@ -18,6 +18,7 @@ import { format } from "date-fns";
 import { LEVEL_LABELS as SHARED_LEVEL_LABELS, exportFilteredCsv, sortMembers, formatLastLogin, type AdminMember, type MemberSortField, type SortDirection } from "@/lib/admin-utils";
 import { parseEmailsFromText } from "@/lib/bulk-invite-utils";
 import { cleanMemberNameParts, formatMemberName } from "@/lib/member-name";
+import { formatMemberBirthDisplay } from "@/lib/member-dob";
 
 interface Member {
   id: string;
@@ -78,7 +79,7 @@ export default function MembersTab({
   };
   const [editMember, setEditMember] = useState<{
     id: string; first_name: string; last_name: string; chapter_id: string;
-    middle_names: string; gender: string; dob: string; birth_place: string;
+    middle_names: string; gender: string; dob: string; birth_year: number | null; birth_month: number | null; birth_place: string;
     ekda: string; kuldevi: string;
   } | null>(null);
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -419,7 +420,7 @@ export default function MembersTab({
     const cleaned = cleanMemberNameParts({ first_name: firstName, last_name: lastName });
     const { data } = await supabase
       .from("members")
-      .select("middle_names, gender, dob, birth_place, ekda, kuldevi")
+      .select("middle_names, gender, dob, birth_year, birth_month, birth_place, ekda, kuldevi")
       .eq("id", memberId)
       .maybeSingle();
     setEditMember({
@@ -430,6 +431,8 @@ export default function MembersTab({
       middle_names: (data?.middle_names as string) ?? "",
       gender: (data?.gender as string) ?? "",
       dob: (data?.dob as string) ?? "",
+      birth_year: (data?.birth_year as number | null) ?? null,
+      birth_month: (data?.birth_month as number | null) ?? null,
       birth_place: (data?.birth_place as string) ?? "",
       ekda: (data?.ekda as string) ?? "",
       kuldevi: (data?.kuldevi as string) ?? "",
@@ -563,7 +566,18 @@ export default function MembersTab({
                     </SelectContent>
                   </Select>
                 </div>
-                <div><Label>Date of Birth</Label><Input type="date" value={editMember.dob} onChange={e => setEditMember({ ...editMember, dob: e.target.value })} /></div>
+                <div>
+                  <Label>Date of Birth</Label>
+                  <Input type="date" value={editMember.dob} onChange={e => setEditMember({ ...editMember, dob: e.target.value })} />
+                  {!editMember.dob && (() => {
+                    const partial = formatMemberBirthDisplay(editMember);
+                    return partial ? (
+                      <p className="text-[11px] text-muted-foreground mt-1">
+                        Imported {partial.label}: {partial.value}
+                      </p>
+                    ) : null;
+                  })()}
+                </div>
               </div>
             )}
             {isGlobalAdmin && (
@@ -997,7 +1011,7 @@ export default function MembersTab({
                                       loadFullMemberForEdit(m.id, m.first_name, m.last_name, m.chapter_id ?? "");
                                     } else {
                                       const cleaned = cleanMemberNameParts(m);
-                                      setEditMember({ id: m.id, first_name: cleaned.firstName, last_name: cleaned.lastName, chapter_id: m.chapter_id ?? "", middle_names: "", gender: "", dob: "", birth_place: "", ekda: "", kuldevi: "" });
+                                      setEditMember({ id: m.id, first_name: cleaned.firstName, last_name: cleaned.lastName, chapter_id: m.chapter_id ?? "", middle_names: "", gender: "", dob: "", birth_year: null, birth_month: null, birth_place: "", ekda: "", kuldevi: "" });
                                     }
                                   }}
                                 >

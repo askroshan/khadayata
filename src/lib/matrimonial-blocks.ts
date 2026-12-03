@@ -15,6 +15,8 @@ export interface HomeMatrimonialRow {
     last_name: string | null;
     gender: string | null;
     dob: string | null;
+    birth_year?: number | null;
+    birth_month?: number | null;
     photo_url: string | null;
   } | null;
 }
@@ -108,7 +110,7 @@ export function categorizeLatestMatrimonialProfiles(
         id: row.id,
         name,
         initials,
-        age: computeAge(row.member.dob),
+        age: computeAge(row.member),
         location: formatProfileLocation(row),
         visaStatus: isIndia ? null : (row.visa_type?.trim() || null),
         photoUrl,

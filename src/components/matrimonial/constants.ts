@@ -1,3 +1,5 @@
+import { computeMemberAge, type MemberBirthInfo } from "@/lib/member-dob";
+
 export const MARITAL_STATUS = ["Never Married", "Divorced", "Widowed", "Awaiting Divorce"];
 export const DIETS = ["Vegetarian", "Jain Vegetarian", "Eggetarian"];
 export const COMPLEXIONS = ["Very Fair", "Fair", "Wheatish", "Wheatish Brown"];
@@ -87,6 +89,8 @@ export type MatrimonialProfile = {
     last_name: string;
     gender: string | null;
     dob: string | null;
+    birth_year?: number | null;
+    birth_month?: number | null;
     photo_url: string | null;
     updated_at?: string | null;
     social_links?: {
@@ -100,10 +104,8 @@ export type MatrimonialProfile = {
   } | null;
 };
 
-export function computeAge(dob: string | null) {
-  if (!dob) return null;
-  const diff = Date.now() - new Date(dob).getTime();
-  return Math.floor(diff / (365.25 * 24 * 60 * 60 * 1000));
+export function computeAge(dob: MemberBirthInfo | string | null | undefined) {
+  return computeMemberAge(dob);
 }
 
 export function cmToFeetInches(cm: number | null) {
@@ -130,9 +132,9 @@ export function matchScore(myProfile: MatrimonialProfile, otherProfile: Matrimon
   let score = 0;
   let total = 0;
 
-  if (prefs.min_age && prefs.max_age && otherProfile.member?.dob) {
+  if (prefs.min_age && prefs.max_age && otherProfile.member) {
     total += 25;
-    const age = computeAge(otherProfile.member.dob);
+    const age = computeAge(otherProfile.member);
     if (age && age >= Number(prefs.min_age) && age <= Number(prefs.max_age)) score += 25;
   }
   if (prefs.min_height && prefs.max_height && otherProfile.height_cm) {

@@ -63,6 +63,8 @@ jobs:
                       'last_name', m.last_name,
                       'gender', m.gender,
                       'dob', m.dob,
+                      'birth_year', m.birth_year,
+                      'birth_month', m.birth_month,
                       'photo_url', m.photo_url,
                       'social_links', m.social_links
                     )

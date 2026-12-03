@@ -125,7 +125,15 @@ jobs:
             DB_USER=$(docker exec "${DB_CONTAINER}" psql -U supabase_admin -d postgres -tAc "SELECT current_user;" 2>/dev/null || echo "postgres")
             echo "Applying idempotent migration 20261202000001_single_source_of_truth_member_names.sql to ${DB_CONTAINER} as ${DB_USER}"
             docker exec -i "${DB_CONTAINER}" psql -U "${DB_USER}" -d postgres -v ON_ERROR_STOP=1 < /opt/khadayataonline/app/supabase/migrations/20261202000001_single_source_of_truth_member_names.sql
+            echo "Applying idempotent migration 20261203000001_member_birth_year_month_single_source_of_truth.sql to ${DB_CONTAINER} as ${DB_USER}"
+            docker exec -i "${DB_CONTAINER}" psql -U "${DB_USER}" -d postgres -v ON_ERROR_STOP=1 < /opt/khadayataonline/app/supabase/migrations/20261203000001_member_birth_year_month_single_source_of_truth.sql
             docker exec "${DB_CONTAINER}" psql -U "${DB_USER}" -d postgres -c "NOTIFY pgrst, 'reload schema';"
+            FAKE_JAN01=$(docker exec "${DB_CONTAINER}" psql -U "${DB_USER}" -d postgres -tAc "SELECT count(*) FROM public.members m WHERE m.dob IS NOT NULL AND to_char(m.dob, 'MM-DD') = '01-01' AND EXISTS (SELECT 1 FROM public.matrimonial_profiles mp WHERE mp.member_id = m.id AND mp.external_profile_id IS NOT NULL);")
+            echo "Remaining sheet-imported YYYY-01-01 DOB rows: ${FAKE_JAN01}"
+            if [ "${FAKE_JAN01}" -ne 0 ]; then
+              echo "ERROR: Expected 0 sheet-imported YYYY-01-01 DOB rows, got ${FAKE_JAN01}" >&2
+              exit 1
+            fi
             MEMBER_STUBS=$(docker exec "${DB_CONTAINER}" psql -U "${DB_USER}" -d postgres -tAc "SELECT count(*) FROM public.members WHERE onboarding_completed = false AND lower(btrim(first_name)) = 'member' AND lower(btrim(last_name)) = 'member';")
             echo "Remaining non-onboarded Member Member rows: ${MEMBER_STUBS}"
             if [ "${MEMBER_STUBS}" -ne 0 ]; then
