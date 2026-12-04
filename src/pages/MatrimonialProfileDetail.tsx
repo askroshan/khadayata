@@ -221,14 +221,22 @@ export default function MatrimonialProfileDetail() {
       if (error) throw error;
       return data as MatrimonialProfile | null;
     },
-    enabled: !!id,
+    enabled: !!id && !!user,
   });
+
+  const m = profile?.member;
+  const effectiveMemberPhoto =
+    profile?.member_id === member?.id ? (member?.photo_url ?? m?.photo_url) : m?.photo_url;
+  const resolvedPrimaryPhoto = resolveMemberPhotoUrl(effectiveMemberPhoto, profile?.photos);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [resolvedPrimaryPhoto]);
 
   if (!authLoading && !user) {
     return <Navigate to="/auth" replace />;
   }
 
-  const m = profile?.member;
   const fullName = `${m?.first_name ?? ""} ${m?.last_name ?? ""}`.trim() || "Matrimonial Profile";
   const age = computeAge(m);
   const birthDisplay = formatMemberBirthDisplay(m);
@@ -238,12 +246,6 @@ export default function MatrimonialProfileDetail() {
   const isOwnProfile = Boolean(
     member?.id && (profile?.member_id === member.id || profile?.guardian_member_id === member.id),
   );
-  const effectiveMemberPhoto =
-    profile?.member_id === member?.id ? (member?.photo_url ?? m?.photo_url) : m?.photo_url;
-  const resolvedPrimaryPhoto = resolveMemberPhotoUrl(effectiveMemberPhoto, profile?.photos);
-  useEffect(() => {
-    setImgError(false);
-  }, [resolvedPrimaryPhoto]);
   const primaryPhoto = (!imgError && resolvedPrimaryPhoto) || null;
   const allPhotos = collectMatrimonialGalleryPhotos(effectiveMemberPhoto, profile?.photos);
   const lastActive = formatLastActive(profile?.updated_at ?? m?.updated_at ?? profile?.created_at);

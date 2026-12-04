@@ -52,4 +52,13 @@ test.describe("Real data directory surfaces", () => {
     await page.goto("/this-route-does-not-exist-coverage");
     await expect(page.locator("body")).toContainText(/not found|404|page/i);
   });
+
+  test("signed-out visit to /matrimonial/:id redirects cleanly to /auth without React hook crash", async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (err) => errors.push(err.message));
+    await page.goto("/matrimonial/d1b46e30-ce3b-45f7-92b2-5fe92343ac8f", { waitUntil: "domcontentloaded" });
+    await page.waitForURL(/\/auth(?:\?|$)/, { timeout: 20_000 });
+    await expect(page.locator("body")).toContainText(/sign in|log in|email|password/i, { timeout: 20_000 });
+    expect(errors, errors.join("\n")).toEqual([]);
+  });
 });

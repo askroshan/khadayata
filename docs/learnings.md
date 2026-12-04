@@ -204,6 +204,15 @@ user correction, or operational gotcha must append an entry here (see
   - **Migration & verification**: Repaired all confirmed rows non-destructively in `supabase/migrations/20261204000001_repair_matrimonial_data_integrity_and_guardian_rls.sql` (zero `DELETE FROM` / `TRUNCATE`; duplicate `Rajkumar Shah` `M96` soft-archived via `is_deleted = true`).
 - **Regression tests**: `src/test/citizenship.test.ts`, `src/test/matrimonial-profile-form-prefs.test.tsx`, `src/test/matrimonial-backfill-integrity.test.ts`, `scripts/test_monthly_matrimonial_pdfs.py`.
 
+### 2026-12-03 — React Error #300 (`Rendered fewer hooks than expected`) on `/matrimonial/:id` (Sentry `7880547674`)
+- **Symptom**: Visiting `/matrimonial/:id` while signed out (e.g., from a shared link or mobile browser without an active session) threw `Rendered fewer hooks than expected. This may be caused by an accidental early return statement.` (React error #300) when auth loading finished.
+- **Root cause**: `src/pages/MatrimonialProfileDetail.tsx` called `useEffect(() => { setImgError(false); }, [resolvedPrimaryPhoto])` after the conditional early return `if (!authLoading && !user) return <Navigate to="/auth" replace />;`. On the initial render (`authLoading === true`), the hook executed; on the second render (`authLoading === false`, `user === null`), the early return skipped the hook. `.github/workflows/ci.yml` also did not run ESLint (`react-hooks/rules-of-hooks`).
+- **Guardrails**:
+  - Always invoke every React hook unconditionally before any early `return` statement, and gate unauthenticated data queries (`enabled: !!id && !!user`).
+  - Enforce `eslint` (`react-hooks/rules-of-hooks`) across `src/App.tsx`, `src/pages`, `src/components`, `src/hooks`, `src/contexts`, and `src/lib` in `.github/workflows/ci.yml`.
+- **Regression tests**: `src/test/matrimonial-profile-detail-hooks.test.tsx`, `e2e/public-routes.spec.ts`.
+
+
 
 
 
