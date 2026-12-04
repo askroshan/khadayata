@@ -195,6 +195,60 @@ class MatrimonialPdfHelpersTest(unittest.TestCase):
         self.assertIsNone(format_phone_field(None, "India"))
         self.assertIsNone(format_phone_field("12345", "USA"))
 
+    def test_nri_indian_mobile_detection_and_valid_nanp_preservation(self) -> None:
+        # Indian 10-digit mobiles on USA/Canada/UK/Australia profiles with impossible NANP/UK/AU prefixes -> +91
+        self.assertEqual(format_phone_field("9769528266", "USA"), "+91 9769528266")
+        self.assertEqual(format_phone_field("+1 9426246656", "USA"), "+91 9426246656")
+        self.assertEqual(format_phone_field("+1 3477834429 / 9426180539", "USA"), "+1 3477834429, +91 9426180539")
+        self.assertEqual(format_phone_field("9664541883", "Canada"), "+91 9664541883")
+        self.assertEqual(format_phone_field("9825386743", "Canada"), "+91 9825386743")
+        self.assertEqual(format_phone_field("9819300825", "USA"), "+91 9819300825")
+        self.assertEqual(format_phone_field("7567460373", "Canada"), "+91 7567460373")
+        self.assertEqual(format_phone_field("9427603514", "Canada"), "+91 9427603514")
+        self.assertEqual(format_phone_field("9825464180", "USA"), "+91 9825464180")
+        self.assertEqual(format_phone_field("9429901384", "USA"), "+91 9429901384")
+        self.assertEqual(format_phone_field("9925983717", "USA"), "+91 9925983717")
+        self.assertEqual(format_phone_field("9427032079", "Australia"), "+91 9427032079")
+        self.assertEqual(format_phone_field("9969228185", "UK"), "+91 9969228185")
+
+        # Valid US/Canada/UK/AU numbers MUST NOT be misclassified as +91
+        self.assertEqual(format_phone_field("9084877505", "USA"), "+1 9084877505")
+        self.assertEqual(format_phone_field("5182273505", "Canada"), "+1 5182273505")
+        self.assertEqual(format_phone_field("6474727047", "Canada"), "+1 6474727047")
+        self.assertEqual(format_phone_field("9059622706", "Canada"), "+1 9059622706")
+        self.assertEqual(format_phone_field("9095870090", "USA"), "+1 9095870090")
+        self.assertEqual(format_phone_field("9732164484", "USA"), "+1 9732164484")
+        self.assertEqual(format_phone_field("7383799107", "UK"), "+44 7383799107")
+        self.assertEqual(format_phone_field("493872148", "Australia"), "+61 493872148")
+
+        # Truncated 9-digit Indian mobile on Canada should not fabricate +1
+        self.assertEqual(format_phone_field("982419072", "Canada"), "982419072")
+
+    def test_gujarati_transliteration_and_dual_citizenship(self) -> None:
+        sections = build_profile_sections(
+            {
+                "country": "USA",
+                "current_state": "અન્ય",
+                "citizenship": "USA, Canada",
+                "ekda": "ઉમરેઠ",
+                "partner_preferences_summary": "જોબ કરતી સંસ્કારી યુવતી",
+                "preferences": {"other_aspects": "જીવનસાથી નોર્મલ હોવી જોઈયા"},
+                "member": {"first_name": "Test", "last_name": "User", "gender": "Male", "birth_year": 1998},
+            },
+            28,
+        )
+        personal = section_map(sections["personal"])
+        career = section_map(sections["career_lifestyle"])
+        family = section_map(sections["family_partner"])
+
+        self.assertEqual(personal.get("Current Passport"), "USA, Canada")
+        self.assertEqual(personal.get("Current State"), "Other")
+        self.assertEqual(career.get("Ekda"), "Umreth")
+        partner_prefs = family.get("Partner Preferences") or ""
+        # Ensure zero Gujarati codepoints remain (no ReportLab IIII tofu rendering)
+        self.assertFalse(any("\u0a80" <= ch <= "\u0aff" for ch in partner_prefs), partner_prefs)
+        self.assertTrue(len(partner_prefs.strip()) > 5)
+
     def test_birth_field_precedence_and_age_calculation(self) -> None:
         ref = date(2026, 6, 15)
 

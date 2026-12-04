@@ -141,7 +141,32 @@ function normalizeState(raw) {
   if (!s) return "";
   if (s === "ગુજરાત") return "Gujarat";
   if (s === "મહારાષ્ટ્ર") return "Maharashtra";
+  if (s === "અન્ય") return "Other";
   return s;
+}
+
+function normalizeCitizenships(raw) {
+  const parts = (raw || "")
+    .split(/[,;/&]+/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  const seen = new Set();
+  const out = [];
+  for (const p of parts) {
+    const key = p.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(p);
+    }
+  }
+  return out.join(", ");
+}
+
+function parseRoundedInt(raw, min, max) {
+  const num = Number((raw || "").trim());
+  if (!Number.isFinite(num)) return null;
+  const rounded = Math.round(num);
+  return rounded >= min && rounded <= max ? rounded : null;
 }
 
 function isPlaceholderName(firstName, lastName) {
@@ -335,8 +360,17 @@ async function main() {
     const motherOcc = r["Mothers Profession"] || "";
     if (motherOcc && !db.mother_occupation) updates.push(`mother_occupation = ${sqlStr(motherOcc)}`);
 
-    const state = normalizeState(r["State / રાજ્ય"]);
+    const state = sheetIsIndia ? normalizeState(r["State / રાજ્ય"]) : "";
     if (state && !db.current_state) updates.push(`current_state = ${sqlStr(state)}`);
+
+    const citizenshipVal = normalizeCitizenships(r["Your current passport/Citizenship"]);
+    if (citizenshipVal && !db.citizenship) updates.push(`citizenship = ${sqlStr(citizenshipVal)}`);
+
+    const roundedHeight = parseRoundedInt(r["Height in Cms"], 100, 250);
+    if (roundedHeight && !db.height_cm) updates.push(`height_cm = ${roundedHeight}`);
+
+    const roundedWeight = parseRoundedInt(r["Weight in Kgs"], 30, 250);
+    if (roundedWeight && !db.weight_kg) updates.push(`weight_kg = ${roundedWeight}`);
 
     const birthCountry = r["Birth Country"] || "";
     if (birthCountry && !db.birth_country) updates.push(`birth_country = ${sqlStr(birthCountry)}`);

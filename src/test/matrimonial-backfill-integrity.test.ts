@@ -84,4 +84,22 @@ describe("matrimonial backfill & relink workflow integrity", () => {
   it("guards matrimonial_profiles relink UPDATE against table-level UNIQUE(member_id)", () => {
     expect(workflowSrc).toContain("mp_existing.member_id = tr.canon_member_id");
   });
+
+  it("guards tmp_relink against overwriting child profiles with a different parent account and supports guardian_member_id", () => {
+    expect(workflowSrc).toContain("guardian_member_id");
+    expect(workflowSrc).toMatch(/m_canon\.gender[\s\S]*m_dup\.gender/);
+    expect(workflowSrc).toMatch(/m_canon\.first_name[\s\S]*m_dup\.first_name/);
+  });
+
+  it("contains zero DELETE FROM or TRUNCATE statements in the 20261204 data integrity repair migration", () => {
+    const repairSql = readFileSync(
+      join(
+        PROJECT_ROOT,
+        "supabase/migrations/20261204000001_repair_matrimonial_data_integrity_and_guardian_rls.sql",
+      ),
+      "utf8",
+    );
+    expect(repairSql).not.toMatch(/DELETE\s+FROM/i);
+    expect(repairSql).not.toMatch(/\bTRUNCATE\b/i);
+  });
 });

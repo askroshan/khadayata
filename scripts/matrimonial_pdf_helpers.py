@@ -62,6 +62,34 @@ KNOWN_COUNTRY_PREFIXES: tuple[str, ...] = (
 
 TRUNK_ZERO_CODES = {"44", "61", "64", "49", "33"}
 NULL_LIKE_TEXT = {"", "none", "nan", "null", "undefined"}
+UNASSIGNED_NANP_INDIAN_PREFIXES = {
+    "755", "756", "942", "960", "966", "975", "976", "981", "982", "983", "987",
+}
+GUJARATI_KNOWN_TERMS = {
+    "ગુજરાત": "Gujarat",
+    "મહારાષ્ટ્ર": "Maharashtra",
+    "અન્ય": "Other",
+    "ઉમરેઠ": "Umreth",
+}
+_GUJ_VOWELS = {
+    "અ": "a", "આ": "aa", "ઇ": "i", "ઈ": "ee", "ઉ": "u", "ઊ": "oo",
+    "ઋ": "ri", "એ": "e", "ઐ": "ai", "ઓ": "o", "ઔ": "au", "ઍ": "e", "ઑ": "o",
+}
+_GUJ_CONSONANTS = {
+    "ક": "k", "ખ": "kh", "ગ": "g", "ઘ": "gh", "ઙ": "ng",
+    "ચ": "ch", "છ": "chh", "જ": "j", "ઝ": "jh", "ઞ": "ny",
+    "ટ": "t", "ઠ": "th", "ડ": "d", "ઢ": "dh", "ણ": "n",
+    "ત": "t", "થ": "th", "દ": "d", "ધ": "dh", "ન": "n",
+    "પ": "p", "ફ": "f", "બ": "b", "ભ": "bh", "મ": "m",
+    "ય": "y", "ર": "r", "લ": "l", "વ": "v", "શ": "sh",
+    "ષ": "sh", "સ": "s", "હ": "h", "ળ": "l",
+}
+_GUJ_MATRAS = {
+    "ા": "a", "િ": "i", "ી": "i", "ુ": "u", "ૂ": "u",
+    "ૃ": "ri", "ે": "e", "ૈ": "ai", "ો": "o", "ૌ": "au",
+    "ૅ": "e", "ૉ": "o",
+}
+_GUJ_DIGITS = str.maketrans("૦૧૨૩૪૫૬૭૮૯", "0123456789")
 MONTH_NAMES = (
     "January",
     "February",
@@ -78,10 +106,54 @@ MONTH_NAMES = (
 )
 
 
+def transliterate_gujarati_to_latin(text: str) -> str:
+    """Convert Gujarati Unicode text to readable ASCII/Latin so ReportLab Helvetica never renders tofu."""
+    if not any("\u0a80" <= ch <= "\u0aff" for ch in text):
+        return text
+    out = text.translate(_GUJ_DIGITS)
+    for guj, eng in GUJARATI_KNOWN_TERMS.items():
+        out = out.replace(guj, eng)
+    if not any("\u0a80" <= ch <= "\u0aff" for ch in out):
+        return out
+
+    res: list[str] = []
+    i = 0
+    n = len(out)
+    while i < n:
+        ch = out[i]
+        if ch in _GUJ_VOWELS:
+            res.append(_GUJ_VOWELS[ch])
+        elif ch in _GUJ_CONSONANTS:
+            base = _GUJ_CONSONANTS[ch]
+            nxt = out[i + 1] if i + 1 < n else ""
+            if nxt == "્":  # virama/halant suppresses inherent 'a'
+                res.append(base)
+                i += 1
+            elif nxt in _GUJ_MATRAS:
+                res.append(base + _GUJ_MATRAS[nxt])
+                i += 1
+            else:
+                # Omit trailing schwa at word end unless single-consonant token
+                word_end = (i + 1 >= n) or not ("\u0a80" <= nxt <= "\u0aff")
+                res.append(base if (word_end and len(res) > 0 and res[-1] not in (" ", "\n", "\t")) else base + "a")
+        elif ch == "ં":
+            res.append("n")
+        elif ch == "ઃ":
+            res.append("h")
+        elif ch in ("ઁ", "઼", "્"):
+            pass
+        elif "\u0a80" <= ch <= "\u0aff":
+            pass
+        else:
+            res.append(ch)
+        i += 1
+    return re.sub(r"\s{2,}", " ", "".join(res)).strip()
+
+
 def _clean_text(value: Any) -> str | None:
     if value is None:
         return None
-    text = str(value).strip()
+    text = transliterate_gujarati_to_latin(str(value).strip())
     if text.lower() in NULL_LIKE_TEXT:
         return None
     return text
@@ -178,6 +250,14 @@ def extract_explicit_country_code_map(sibling_raws: list[str | None] | None) -> 
     return mapping
 
 
+def _is_impossible_nanp_indian_mobile(ten_digits: str) -> bool:
+    if len(ten_digits) != 10 or ten_digits[0] not in {"6", "7", "8", "9"}:
+        return False
+    if ten_digits[1] == "9":  # NANP N9X area codes are permanently reserved/unassigned
+        return True
+    return ten_digits[:3] in UNASSIGNED_NANP_INDIAN_PREFIXES
+
+
 def normalize_single_phone(
     raw: str,
     country: str | None = None,
@@ -192,7 +272,10 @@ def normalize_single_phone(
     sibling_map = sibling_map or {}
 
     if has_plus:
-        full_digits = digits
+        if len(digits) == 11 and digits.startswith("1") and _is_impossible_nanp_indian_mobile(digits[1:]):
+            full_digits = f"91{digits[1:]}"
+        else:
+            full_digits = digits
     elif digits.startswith("0"):
         stripped = digits.lstrip("0")
         if not stripped or len(stripped) < 7:
@@ -216,10 +299,22 @@ def normalize_single_phone(
         full_digits = digits
     elif len(digits) == 10:
         matched_prefix = sibling_map.get(digits)
-        full_digits = f"{matched_prefix or default_code}{digits}"
+        if matched_prefix:
+            full_digits = f"{matched_prefix}{digits}"
+        elif default_code == "1" and _is_impossible_nanp_indian_mobile(digits):
+            full_digits = f"91{digits}"
+        elif default_code == "44" and digits[0] in {"8", "9"}:
+            full_digits = f"91{digits}"
+        elif default_code == "61" and digits[0] in {"6", "7", "8", "9"}:
+            full_digits = f"91{digits}"
+        else:
+            full_digits = f"{default_code}{digits}"
     elif len(digits) == 9 and default_code == "61":
         # 9-digit Australian mobile without leading 0
         full_digits = f"61{digits}"
+    elif len(digits) == 9 and default_code == "1":
+        # Truncated 9-digit contact (invalid NANP length) — return raw digits without fabricating +1
+        return digits
     elif len(digits) >= 11:
         full_digits = digits
     else:

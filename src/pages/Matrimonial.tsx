@@ -21,6 +21,7 @@ import { usePermissions } from "@/hooks/useRoles";
 import { MatrimonialProfile, computeAge, cmToFeetInches, matchScore, hasGotraConflict, hasEkdaConflict } from "@/components/matrimonial/constants";
 import { resolveMemberPhotoUrl, collectMatrimonialGalleryPhotos } from "@/lib/member-photo";
 import { syncMemberPhotoEverywhere, removeMemberMatrimonialGalleryPhoto } from "@/lib/member-photo-sync";
+import { formatCitizenships } from "@/lib/citizenship";
 import { safeErrorMessage } from "@/lib/error-utils";
 import { InfoChip } from "@/components/matrimonial/InfoChip";
 import { ProfileDetailDialog } from "@/components/matrimonial/ProfileDetailDialog";
@@ -155,11 +156,11 @@ export default function Matrimonial() {
       if (!member) return null;
       const { data } = await supabase
         .from("matrimonial_profiles")
-        .select("*")
-        .eq("member_id", member.id)
-        .eq("is_deleted", false)
-        .maybeSingle();
-      return data as MatrimonialProfile | null;
+        .select("*, member:members!matrimonial_profiles_member_id_fkey(id, global_id, first_name, last_name, gender, dob, birth_year, birth_month, photo_url, chapters(name))")
+        .or(`member_id.eq.${member.id},guardian_member_id.eq.${member.id}`)
+        .eq("is_deleted", false);
+      const rows = (data ?? []) as MatrimonialProfile[];
+      return rows.find((r) => r.member_id === member.id) ?? rows[0] ?? null;
     },
     enabled: !!member,
   });
@@ -685,9 +686,9 @@ export default function Matrimonial() {
                         </DialogHeader>
                         <ProfileForm
                           initial={myProfile}
-                          memberId={member?.id ?? ""}
-                          currentPhotoUrl={member?.photo_url}
-                          initials={`${member?.first_name?.[0] ?? ""}${member?.last_name?.[0] ?? ""}`}
+                          memberId={myProfile.member_id}
+                          currentPhotoUrl={myProfile.member?.photo_url ?? member?.photo_url}
+                          initials={`${(myProfile.member ?? member)?.first_name?.[0] ?? ""}${(myProfile.member ?? member)?.last_name?.[0] ?? ""}`}
                           onSuccess={() => setEditProfileOpen(false)}
                         />
                       </DialogContent>
@@ -696,8 +697,9 @@ export default function Matrimonial() {
                   <CardContent>
                     <div className="space-y-6">
                       {(() => {
-                        const myPrimaryPhoto = resolveMemberPhotoUrl(member?.photo_url, myProfile.photos);
-                        const myAllPhotos = collectMatrimonialGalleryPhotos(member?.photo_url, myProfile.photos);
+                        const targetMember = myProfile.member ?? member;
+                        const myPrimaryPhoto = resolveMemberPhotoUrl(targetMember?.photo_url, myProfile.photos);
+                        const myAllPhotos = collectMatrimonialGalleryPhotos(targetMember?.photo_url, myProfile.photos);
                         const extraGalleryPhotos = myAllPhotos.filter((url) => url !== myPrimaryPhoto);
                         return (
                           <div className="p-4 rounded-xl border border-border bg-muted/20 space-y-4">
@@ -705,9 +707,10 @@ export default function Matrimonial() {
                               <AvatarUpload
                                 currentUrl={myPrimaryPhoto}
                                 onUploadComplete={async (url) => {
-                                  if (!member) throw new Error("Member record not found.");
+                                  const targetMemberId = myProfile.member_id || member?.id;
+                                  if (!targetMemberId) throw new Error("Member record not found.");
                                   await syncMemberPhotoEverywhere({
-                                    memberId: member.id,
+                                    memberId: targetMemberId,
                                     newPhotoUrl: url,
                                     previousPhotoUrl: myPrimaryPhoto,
                                     matrimonialProfileId: myProfile.id,
@@ -716,7 +719,7 @@ export default function Matrimonial() {
                                   });
                                 }}
                                 size="lg"
-                                initials={`${member?.first_name?.[0] ?? ""}${member?.last_name?.[0] ?? ""}`}
+                                initials={`${targetMember?.first_name?.[0] ?? ""}${targetMember?.last_name?.[0] ?? ""}`}
                               />
                               <div className="space-y-1 flex-1 min-w-0">
                                 <h4 className="font-display font-semibold text-base text-foreground">Profile Photo</h4>
@@ -804,7 +807,7 @@ export default function Matrimonial() {
                           {myProfile.driving && <InfoChip icon={Car} label="Driving" value={myProfile.driving} />}
                           {myProfile.current_city && <InfoChip icon={MapPin} label="Current Location" value={`${myProfile.current_city}${myProfile.current_state ? ', ' + myProfile.current_state : ''}`} />}
                           {myProfile.country && <InfoChip icon={Globe} label="Country" value={myProfile.country} />}
-                          {myProfile.citizenship && <InfoChip icon={Globe} label="Citizenship" value={myProfile.citizenship} />}
+                          {myProfile.citizenship && <InfoChip icon={Globe} label="Citizenship" value={formatCitizenships(myProfile.citizenship) ?? myProfile.citizenship} />}
                           {myProfile.visa_type && <InfoChip icon={Globe} label="Visa Type" value={myProfile.visa_type} />}
                           {myProfile.contact_number && <InfoChip icon={Phone} label="Contact" value={myProfile.contact_number} />}
                         </div>

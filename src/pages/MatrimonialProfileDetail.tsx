@@ -33,11 +33,13 @@ import {
 import { safeErrorMessage } from "@/lib/error-utils";
 import { formatMemberName } from "@/lib/member-name";
 import { formatMemberBirthDisplay } from "@/lib/member-dob";
+import { formatCitizenships } from "@/lib/citizenship";
 
 const COUNTRY_DIAL_CODES: Record<string, string> = {
   usa: "1",
   us: "1",
   "united states": "1",
+  "united states of america": "1",
   canada: "1",
   india: "91",
   uk: "44",
@@ -45,8 +47,23 @@ const COUNTRY_DIAL_CODES: Record<string, string> = {
   australia: "61",
   "new zealand": "64",
   uae: "971",
+  "united arab emirates": "971",
   dubai: "971",
+  germany: "49",
+  singapore: "65",
+  france: "33",
 };
+
+const UNASSIGNED_NANP_INDIAN_PREFIXES = new Set([
+  "755", "756", "942", "960", "966", "975", "976", "981", "982", "983", "987",
+]);
+
+function isImpossibleNanpIndianMobile(tenDigits: string): boolean {
+  if (!/^\d{10}$/.test(tenDigits)) return false;
+  if (!["6", "7", "8", "9"].includes(tenDigits[0])) return false;
+  if (tenDigits[1] === "9") return true; // NANP N9X is permanently reserved/unassigned
+  return UNASSIGNED_NANP_INDIAN_PREFIXES.has(tenDigits.slice(0, 3));
+}
 
 function normalizeSinglePhone(raw: string, country?: string | null): { display: string; waDigits: string } | null {
   const trimmed = raw.trim();
@@ -59,10 +76,23 @@ function normalizeSinglePhone(raw: string, country?: string | null): { display: 
 
   let fullDigits = digits;
   if (hasPlus) {
-    fullDigits = digits;
+    if (digits.length === 11 && digits.startsWith("1") && isImpossibleNanpIndianMobile(digits.slice(1))) {
+      fullDigits = `91${digits.slice(1)}`;
+    } else {
+      fullDigits = digits;
+    }
   } else if (digits.length === 10) {
-    // 10-digit local number -> prepend country dial code
-    fullDigits = `${defaultCode}${digits}`;
+    if (defaultCode === "1" && isImpossibleNanpIndianMobile(digits)) {
+      fullDigits = `91${digits}`;
+    } else if (defaultCode === "44" && (digits[0] === "8" || digits[0] === "9")) {
+      fullDigits = `91${digits}`;
+    } else if (defaultCode === "61" && ["6", "7", "8", "9"].includes(digits[0])) {
+      fullDigits = `91${digits}`;
+    } else {
+      fullDigits = `${defaultCode}${digits}`;
+    }
+  } else if (digits.length === 9 && defaultCode === "1") {
+    return { display: digits, waDigits: digits };
   } else if (digits.length === 11 && digits.startsWith("1")) {
     fullDigits = digits;
   } else if (digits.length === 12 && digits.startsWith("91")) {
@@ -205,8 +235,11 @@ export default function MatrimonialProfileDetail() {
   const heightDisplay = profile?.height_cm
     ? `${profile.height_cm} cm (${cmToFeetInches(profile.height_cm)})`
     : null;
-  const isOwnProfile = Boolean(member?.id && profile?.member_id === member.id);
-  const effectiveMemberPhoto = isOwnProfile ? (member?.photo_url ?? m?.photo_url) : m?.photo_url;
+  const isOwnProfile = Boolean(
+    member?.id && (profile?.member_id === member.id || profile?.guardian_member_id === member.id),
+  );
+  const effectiveMemberPhoto =
+    profile?.member_id === member?.id ? (member?.photo_url ?? m?.photo_url) : m?.photo_url;
   const resolvedPrimaryPhoto = resolveMemberPhotoUrl(effectiveMemberPhoto, profile?.photos);
   useEffect(() => {
     setImgError(false);
@@ -351,7 +384,7 @@ export default function MatrimonialProfileDetail() {
                           onUploadComplete={async (url) => {
                             if (!member || !profile) throw new Error("Member record not found.");
                             await syncMemberPhotoEverywhere({
-                              memberId: member.id,
+                              memberId: profile.member_id || member.id,
                               newPhotoUrl: url,
                               previousPhotoUrl: resolvedPrimaryPhoto,
                               matrimonialProfileId: profile.id,
@@ -625,7 +658,7 @@ export default function MatrimonialProfileDetail() {
                   {birthDisplay && <DetailRow label={birthDisplay.label} value={birthDisplay.value} />}
                   <DetailRow label="Last Active" value={lastActive} />
                   <DetailRow label="Birth Country" value={profile.birth_country} />
-                  <DetailRow label="Passport / Citizenship" value={profile.citizenship} />
+                  <DetailRow label="Passport / Citizenship" value={formatCitizenships(profile.citizenship) ?? profile.citizenship} />
                   <DetailRow label="Overseas Visa Status" value={profile.visa_type} />
                   <DetailRow label="First Language" value={profile.first_language} />
                   <DetailRow label="Languages Spoken" value={formatArrayOrString(profile.languages_spoken)} />

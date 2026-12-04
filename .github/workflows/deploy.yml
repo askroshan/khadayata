@@ -127,7 +127,33 @@ jobs:
             docker exec -i "${DB_CONTAINER}" psql -U "${DB_USER}" -d postgres -v ON_ERROR_STOP=1 < /opt/khadayataonline/app/supabase/migrations/20261202000001_single_source_of_truth_member_names.sql
             echo "Applying idempotent migration 20261203000001_member_birth_year_month_single_source_of_truth.sql to ${DB_CONTAINER} as ${DB_USER}"
             docker exec -i "${DB_CONTAINER}" psql -U "${DB_USER}" -d postgres -v ON_ERROR_STOP=1 < /opt/khadayataonline/app/supabase/migrations/20261203000001_member_birth_year_month_single_source_of_truth.sql
+            echo "Applying idempotent migration 20261204000001_repair_matrimonial_data_integrity_and_guardian_rls.sql to ${DB_CONTAINER} as ${DB_USER}"
+            docker exec -i "${DB_CONTAINER}" psql -U "${DB_USER}" -d postgres -v ON_ERROR_STOP=1 < /opt/khadayataonline/app/supabase/migrations/20261204000001_repair_matrimonial_data_integrity_and_guardian_rls.sql
             docker exec "${DB_CONTAINER}" psql -U "${DB_USER}" -d postgres -c "NOTIFY pgrst, 'reload schema';"
+            BAD_HEIGHTS=$(docker exec "${DB_CONTAINER}" psql -U "${DB_USER}" -d postgres -tAc "SELECT count(*) FROM public.matrimonial_profiles WHERE is_deleted = false AND height_cm > 300;")
+            echo "Active matrimonial profiles with height_cm > 300: ${BAD_HEIGHTS}"
+            if [ "${BAD_HEIGHTS}" -ne 0 ]; then
+              echo "ERROR: Expected 0 active profiles with height_cm > 300, got ${BAD_HEIGHTS}" >&2
+              exit 1
+            fi
+            BAD_REPAIRS=$(docker exec "${DB_CONTAINER}" psql -U "${DB_USER}" -d postgres -tAc "
+              SELECT count(*) FROM public.matrimonial_profiles mp
+              JOIN public.members m ON m.id = mp.member_id
+              WHERE mp.is_deleted = false AND (
+                (mp.id = '1ead4240-b300-4d3b-b094-aa570673fcab'::uuid AND lower(btrim(m.first_name)) = 'jigisha')
+                OR (mp.id = 'efe33445-a5d9-4d48-80af-c0583c9969f0'::uuid AND lower(btrim(m.first_name)) = 'vipul')
+                OR (mp.id = 'eac49dbf-e081-4f15-ae41-fea7e0a8ea64'::uuid AND lower(btrim(m.first_name)) LIKE 'tushar%')
+                OR (lower(btrim(m.first_name)) = 'nisha' AND lower(btrim(m.last_name)) = 'nisha')
+                OR (lower(btrim(m.first_name)) = 'saloni' AND lower(btrim(m.last_name)) = 'saloni')
+                OR mp.father_name = 'Seed Father'
+                OR mp.id = '2cdb3fff-f0ab-48f2-a0e7-45caa66e8c96'::uuid
+              );
+            ")
+            echo "Remaining un-repaired matrimonial corruptions: ${BAD_REPAIRS}"
+            if [ "${BAD_REPAIRS}" -ne 0 ]; then
+              echo "ERROR: Expected 0 un-repaired matrimonial corruptions, got ${BAD_REPAIRS}" >&2
+              exit 1
+            fi
             FAKE_JAN01=$(docker exec "${DB_CONTAINER}" psql -U "${DB_USER}" -d postgres -tAc "SELECT count(*) FROM public.members m WHERE m.dob IS NOT NULL AND to_char(m.dob, 'MM-DD') = '01-01' AND EXISTS (SELECT 1 FROM public.matrimonial_profiles mp WHERE mp.member_id = m.id AND mp.external_profile_id IS NOT NULL);")
             echo "Remaining sheet-imported YYYY-01-01 DOB rows: ${FAKE_JAN01}"
             if [ "${FAKE_JAN01}" -ne 0 ]; then

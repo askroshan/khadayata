@@ -14,6 +14,12 @@ import { safeErrorMessage } from "@/lib/error-utils";
 import { resolveMemberPhotoUrl } from "@/lib/member-photo";
 import { syncMemberPhotoEverywhere } from "@/lib/member-photo-sync";
 import {
+  CITIZENSHIP_OPTIONS,
+  parseCitizenships,
+  formatCitizenships,
+  normalizeCitizenshipToken,
+} from "@/lib/citizenship";
+import {
   MatrimonialProfile, MARITAL_STATUS, DIETS, COMPLEXIONS, MANGLIK, BLOOD_GROUPS,
   FAMILY_TYPES, FAMILY_STATUS, RASHIS, NAKSHATRAS, HOBBIES, GLASSES_OPTIONS,
   DRIVING_OPTIONS, EDUCATION_LEVELS, VISA_TYPES, CURRENCIES, PARENTS_MARITAL_STATUS,
@@ -78,7 +84,8 @@ export function ProfileForm({
   // Location & Visa
   const [currentCity, setCurrentCity] = useState(initial?.current_city ?? "");
   const [currentState, setCurrentState] = useState(initial?.current_state ?? "");
-  const [citizenship, setCitizenship] = useState(initial?.citizenship ?? "");
+  const [citizenships, setCitizenships] = useState<string[]>(() => parseCitizenships(initial?.citizenship));
+  const [customCitizenship, setCustomCitizenship] = useState("");
   const [country, setCountry] = useState(initial?.country ?? "");
   const [visaType, setVisaType] = useState(initial?.visa_type ?? "");
 
@@ -112,28 +119,59 @@ export function ProfileForm({
   const [parentContact, setParentContact] = useState(initial?.parent_contact ?? "");
 
   // Partner prefs
-  const [minAge, setMinAge] = useState(String(prefs.min_age ?? "21"));
-  const [maxAge, setMaxAge] = useState(String(prefs.max_age ?? "35"));
+  const [minAge, setMinAge] = useState(String(prefs.min_age ?? prefs.age_min ?? "21"));
+  const [maxAge, setMaxAge] = useState(String(prefs.max_age ?? prefs.age_max ?? "35"));
   const [minHeight, setMinHeight] = useState(String(prefs.min_height ?? "150"));
   const [maxHeight, setMaxHeight] = useState(String(prefs.max_height ?? "185"));
   const [prefDiet, setPrefDiet] = useState(String(prefs.preferred_diet ?? ""));
   const [prefMarital, setPrefMarital] = useState(String(prefs.preferred_marital_status ?? ""));
   const [prefManglik, setPrefManglik] = useState(String(prefs.preferred_manglik ?? ""));
-  const [prefEducation, setPrefEducation] = useState(String(prefs.preferred_education ?? ""));
+  const [prefEducation, setPrefEducation] = useState(
+    String(
+      prefs.preferred_education ??
+        (Array.isArray(prefs.education) ? prefs.education[0] : prefs.education) ??
+        "",
+    ),
+  );
   const [prefOccupation, setPrefOccupation] = useState(String(prefs.preferred_occupation ?? ""));
+  const [partnerOtherAspects, setPartnerOtherAspects] = useState(
+    String(prefs.other_aspects ?? initial?.partner_preferences_summary ?? ""),
+  );
 
   const [step, setStep] = useState(0);
   const [saving, setSaving] = useState(false);
+
+  const toggleCitizenship = (countryLabel: string) => {
+    const normalized = normalizeCitizenshipToken(countryLabel);
+    if (!normalized) return;
+    setCitizenships((prev) =>
+      prev.some((c) => c.toLowerCase() === normalized.toLowerCase())
+        ? prev.filter((c) => c.toLowerCase() !== normalized.toLowerCase())
+        : [...prev, normalized],
+    );
+  };
+
+  const addCustomCitizenship = () => {
+    const parsed = parseCitizenships(customCitizenship);
+    if (parsed.length === 0) return;
+    setCitizenships((prev) => formatCitizenships([...prev, ...parsed])?.split(", ") ?? prev);
+    setCustomCitizenship("");
+  };
+
+  const availableCitizenshipChoices = Array.from(
+    new Set([...CITIZENSHIP_OPTIONS, ...citizenships]),
+  );
 
   const FORM_STEPS = ["Personal & Lifestyle", "Education & Career", "Kundali & Background", "Family", "Partner Preferences"];
 
   const save = async () => {
     setSaving(true);
+    const trimmedOtherAspects = partnerOtherAspects.trim() || null;
     const payload = {
       member_id: memberId,
       about: about.trim() || null,
-      height_cm: heightCm ? Number(heightCm) : null,
-      weight_kg: weightKg ? Number(weightKg) : null,
+      height_cm: heightCm ? Math.round(Number(heightCm)) : null,
+      weight_kg: weightKg ? Math.round(Number(weightKg)) : null,
       complexion: complexion || null,
       blood_group: bloodGroup || null,
       diet: diet || null,
@@ -142,7 +180,7 @@ export function ProfileForm({
       driving: driving || null,
       current_city: currentCity.trim() || null,
       current_state: currentState.trim() || null,
-      citizenship: citizenship.trim() || null,
+      citizenship: formatCitizenships(citizenships),
       country: country.trim() || null,
       visa_type: visaType || null,
       education_level: educationLevel || null,
@@ -170,9 +208,13 @@ export function ProfileForm({
       siblings: siblings.trim() || null,
       parent_contact: parentContact.trim() || null,
       hobbies: hobbies.length > 0 ? hobbies : null,
+      partner_preferences_summary: trimmedOtherAspects,
       preferences: {
+        ...prefs,
         min_age: minAge ? Number(minAge) : null,
         max_age: maxAge ? Number(maxAge) : null,
+        age_min: minAge ? Number(minAge) : (prefs.age_min ?? null),
+        age_max: maxAge ? Number(maxAge) : (prefs.age_max ?? null),
         min_height: minHeight ? Number(minHeight) : null,
         max_height: maxHeight ? Number(maxHeight) : null,
         preferred_diet: prefDiet || null,
@@ -180,6 +222,7 @@ export function ProfileForm({
         preferred_manglik: prefManglik || null,
         preferred_education: prefEducation.trim() || null,
         preferred_occupation: prefOccupation.trim() || null,
+        other_aspects: trimmedOtherAspects,
       },
     };
 
@@ -290,9 +333,45 @@ export function ProfileForm({
               <Label>Country</Label>
               <Input placeholder="e.g., India" value={country} onChange={(e) => setCountry(e.target.value)} className="mt-1.5" maxLength={100} />
             </div>
-            <div>
-              <Label>Citizenship</Label>
-              <Input placeholder="e.g., Indian" value={citizenship} onChange={(e) => setCitizenship(e.target.value)} className="mt-1.5" maxLength={100} />
+          </div>
+          <div>
+            <Label>Citizenship / Passports (select multiple for dual citizenship)</Label>
+            <div className="flex flex-wrap gap-2 mt-1.5" role="group" aria-label="Citizenship selection">
+              {availableCitizenshipChoices.map((c) => {
+                const selected = citizenships.some((x) => x.toLowerCase() === c.toLowerCase());
+                return (
+                  <button
+                    key={c}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => toggleCitizenship(c)}
+                    className={`min-h-[44px] px-3 py-1.5 rounded-full text-xs font-medium transition-all border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                      selected
+                        ? "gradient-warm text-primary-foreground border-transparent shadow-sm"
+                        : "bg-background text-muted-foreground border-border hover:border-secondary/50"
+                    }`}
+                  >
+                    {c}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="flex gap-2 mt-2 max-w-sm">
+              <Input
+                placeholder="Add another country (e.g., Germany)"
+                value={customCitizenship}
+                onChange={(e) => setCustomCitizenship(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    addCustomCitizenship();
+                  }
+                }}
+                maxLength={100}
+              />
+              <Button type="button" variant="outline" className="min-h-[44px] shrink-0" onClick={addCustomCitizenship}>
+                Add
+              </Button>
             </div>
           </div>
           <div>
@@ -485,6 +564,17 @@ export function ProfileForm({
                 <Label>Occupation</Label>
                 <Input placeholder="e.g., Business, Professional" value={prefOccupation} onChange={(e) => setPrefOccupation(e.target.value)} className="mt-1.5" />
               </div>
+            </div>
+            <div className="mt-4">
+              <Label htmlFor="partner-other-aspects">Other Partner Preferences / Notes</Label>
+              <Textarea
+                id="partner-other-aspects"
+                placeholder="Describe values, background, or other qualities you are looking for..."
+                value={partnerOtherAspects}
+                onChange={(e) => setPartnerOtherAspects(e.target.value)}
+                className="mt-1.5 min-h-[80px]"
+                maxLength={1000}
+              />
             </div>
           </CardContent>
         </Card>

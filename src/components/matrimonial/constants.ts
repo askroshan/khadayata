@@ -20,6 +20,7 @@ export const PARENTS_MARITAL_STATUS = ["Married", "Divorced", "Father Deceased",
 export type MatrimonialProfile = {
   id: string;
   member_id: string;
+  guardian_member_id?: string | null;
   about: string | null;
   height_cm: number | null;
   weight_kg: number | null;

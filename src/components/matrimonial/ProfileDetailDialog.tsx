@@ -4,6 +4,7 @@ import { Separator } from "@/components/ui/separator";
 import { InfoChip } from "./InfoChip";
 import { MatrimonialProfile, computeAge, cmToFeetInches } from "./constants";
 import { resolveMemberPhotoUrl } from "@/lib/member-photo";
+import { formatCitizenships } from "@/lib/citizenship";
 import { Heart, Shield, User, MapPin, GraduationCap, Briefcase, Ruler, Scale, UtensilsCrossed, Star, Users, Calendar, Gem, BookOpen, Chrome as Home, UserCheck, Glasses, Car, Globe, Building, BadgeDollarSign, Linkedin, Phone, Crown } from "lucide-react";
 
 export function ProfileDetailDialog({ profile, children }: { profile: MatrimonialProfile; children: React.ReactNode }) {
@@ -58,7 +59,7 @@ export function ProfileDetailDialog({ profile, children }: { profile: Matrimonia
           {profile.contact_number && <InfoChip icon={Phone} label="Contact" value={profile.contact_number} />}
           {profile.current_city && <InfoChip icon={MapPin} label="Current City" value={`${profile.current_city}${profile.current_state ? ', ' + profile.current_state : ''}`} />}
           {profile.country && <InfoChip icon={Globe} label="Country" value={profile.country} />}
-          {profile.citizenship && <InfoChip icon={Globe} label="Citizenship" value={profile.citizenship} />}
+          {profile.citizenship && <InfoChip icon={Globe} label="Citizenship" value={formatCitizenships(profile.citizenship) ?? profile.citizenship} />}
           {profile.visa_type && <InfoChip icon={Globe} label="Visa" value={profile.visa_type} />}
         </div>
 

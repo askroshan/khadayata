@@ -131,6 +131,16 @@ jobs:
                 AND mp.is_deleted = false
                 AND (u_dup.email IS NULL OR u_dup.email LIKE '%,%')
                 AND mp.contact_email IS NOT NULL
+                AND (
+                  lower(trim(coalesce(m_canon.first_name, ''))) IN ('', 'member', 'pending', 'verification')
+                  OR lower(trim(coalesce(m_dup.first_name, ''))) IN ('', 'member', 'pending', 'verification')
+                  OR lower(trim(m_canon.first_name)) = lower(trim(m_dup.first_name))
+                )
+                AND (
+                  NULLIF(trim(coalesce(m_canon.gender, '')), '') IS NULL
+                  OR NULLIF(trim(coalesce(m_dup.gender, '')), '') IS NULL
+                  OR lower(trim(m_canon.gender)) = lower(trim(m_dup.gender))
+                )
                 AND NOT EXISTS (
                   SELECT 1 FROM public.matrimonial_profiles mp2
                   WHERE mp2.member_id = m_canon.id
@@ -141,6 +151,32 @@ jobs:
               ORDER BY mp.id, m_canon.created_at ASC
             ) sub
             ORDER BY canon_member_id, profile_id ASC;
+
+            -- Link parent/guardian accounts via guardian_member_id instead of overwriting the child's member row
+            UPDATE public.matrimonial_profiles mp
+            SET guardian_member_id = m_canon.id,
+                updated_at = now()
+            FROM public.members m_dup,
+                 auth.users u_canon,
+                 public.members m_canon
+            WHERE m_dup.id = mp.member_id
+              AND lower(trim(u_canon.email)) = lower(trim(mp.contact_email))
+              AND u_canon.id <> COALESCE(m_dup.user_id, '00000000-0000-0000-0000-000000000000'::uuid)
+              AND m_canon.user_id = u_canon.id
+              AND mp.deleted_at IS NULL
+              AND mp.is_deleted = false
+              AND mp.guardian_member_id IS NULL
+              AND mp.contact_email IS NOT NULL
+              AND lower(trim(coalesce(m_canon.first_name, ''))) NOT IN ('', 'member', 'pending', 'verification')
+              AND lower(trim(coalesce(m_dup.first_name, ''))) NOT IN ('', 'member', 'pending', 'verification')
+              AND (
+                lower(trim(m_canon.first_name)) <> lower(trim(m_dup.first_name))
+                OR (
+                  NULLIF(trim(coalesce(m_canon.gender, '')), '') IS NOT NULL
+                  AND NULLIF(trim(coalesce(m_dup.gender, '')), '') IS NOT NULL
+                  AND lower(trim(m_canon.gender)) <> lower(trim(m_dup.gender))
+                )
+              );
 
             -- Preserve richer fields (including real names and chapter) from m_dup onto m_canon
             UPDATE public.members m_canon
@@ -191,6 +227,9 @@ jobs:
                     WHEN lower(trim(split_part(coalesce(mp.current_city, ''), ',', 1))) = 'london'
                       AND lower(trim(coalesce(mp.country, ''))) IN ('uk', 'united kingdom')
                     THEN lower(c.name) LIKE 'london uk%'
+                    WHEN lower(trim(split_part(coalesce(mp.current_city, ''), ',', 1))) = 'sydney'
+                      AND lower(trim(coalesce(mp.country, ''))) = 'canada'
+                    THEN lower(c.name) LIKE 'halifax-nova-scotia%'
                     ELSE lower(c.name) LIKE (
                       CASE lower(trim(split_part(coalesce(mp.current_city, ''), ',', 1)))
                         WHEN 'baroda' THEN 'vadodara'
