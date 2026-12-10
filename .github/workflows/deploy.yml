@@ -133,6 +133,8 @@ jobs:
             docker exec -i "${DB_CONTAINER}" psql -U "${DB_USER}" -d postgres -v ON_ERROR_STOP=1 < /opt/khadayataonline/app/supabase/migrations/20261210000001_archive_and_delete_own_matrimonial_profile.sql
             echo "Applying idempotent migration 20261210120000_masquerade_sessions.sql to ${DB_CONTAINER} as ${DB_USER}"
             docker exec -i "${DB_CONTAINER}" psql -U "${DB_USER}" -d postgres -v ON_ERROR_STOP=1 < /opt/khadayataonline/app/supabase/migrations/20261210120000_masquerade_sessions.sql
+            echo "Applying idempotent migration 20261210160000_grant_global_admin_roshan_cogdina.sql to ${DB_CONTAINER} as ${DB_USER}"
+            docker exec -i "${DB_CONTAINER}" psql -U "${DB_USER}" -d postgres -v ON_ERROR_STOP=1 < /opt/khadayataonline/app/supabase/migrations/20261210160000_grant_global_admin_roshan_cogdina.sql
             docker exec "${DB_CONTAINER}" psql -U "${DB_USER}" -d postgres -c "NOTIFY pgrst, 'reload schema';"
             BAD_HEIGHTS=$(docker exec "${DB_CONTAINER}" psql -U "${DB_USER}" -d postgres -tAc "SELECT count(*) FROM public.matrimonial_profiles WHERE is_deleted = false AND height_cm > 300;")
             echo "Active matrimonial profiles with height_cm > 300: ${BAD_HEIGHTS}"
@@ -168,6 +170,12 @@ jobs:
             echo "Remaining non-onboarded Member Member rows: ${MEMBER_STUBS}"
             if [ "${MEMBER_STUBS}" -ne 0 ]; then
               echo "ERROR: Expected 0 non-onboarded Member Member rows, got ${MEMBER_STUBS}" >&2
+              exit 1
+            fi
+            COGDINA_GA=$(docker exec "${DB_CONTAINER}" psql -U postgres -d postgres -tAc "SELECT count(*) FROM public.role_assignments ra JOIN public.members m ON m.id = ra.member_id JOIN auth.users au ON au.id = m.user_id JOIN public.roles r ON r.id = ra.role_id WHERE lower(btrim(au.email)) = 'roshan@cogdina.com' AND r.name = 'Global Admin' AND (ra.end_date IS NULL OR ra.end_date >= CURRENT_DATE);")
+            echo "Active Global Admin assignments for roshan@cogdina.com: ${COGDINA_GA}"
+            if [ "${COGDINA_GA}" -lt 1 ]; then
+              echo "ERROR: Expected roshan@cogdina.com to have an active Global Admin assignment, got ${COGDINA_GA}" >&2
               exit 1
             fi
             MASQUERADE_POLICIES=$(docker exec "${DB_CONTAINER}" psql -U postgres -d postgres -tAc "SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'masquerade_sessions';")
