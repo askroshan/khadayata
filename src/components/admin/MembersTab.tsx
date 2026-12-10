@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, type FormEvent } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useMutation, useQueryClient, useQuery } from "@tanstack/react-query";
 import { Card, CardContent } from "@/components/ui/card";
@@ -19,6 +19,7 @@ import { LEVEL_LABELS as SHARED_LEVEL_LABELS, exportFilteredCsv, sortMembers, fo
 import { parseEmailsFromText } from "@/lib/bulk-invite-utils";
 import { cleanMemberNameParts, formatMemberName } from "@/lib/member-name";
 import { formatMemberBirthDisplay } from "@/lib/member-dob";
+import { canOfferMasquerade, isUserId } from "@/lib/masquerade";
 
 interface Member {
   id: string;
@@ -44,6 +45,8 @@ interface MembersTabProps {
   /** Matches send-reminder edge ALLOWED_ROLES (Global Admin | Chapter Admin). */
   canSendReminders?: boolean;
   isGlobalAdmin?: boolean;
+  masqueradeActive?: boolean;
+  onMasquerade?: (userId: string, label: string) => Promise<{ error: Error | null }>;
 }
 
 const LEVEL_LABELS = SHARED_LEVEL_LABELS;
@@ -55,6 +58,8 @@ export default function MembersTab({
   canInvite = false,
   canSendReminders = false,
   isGlobalAdmin = false,
+  masqueradeActive = false,
+  onMasquerade,
 }: MembersTabProps) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -91,6 +96,11 @@ export default function MembersTab({
   const [blockTarget, setBlockTarget] = useState<{ id: string; name: string } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
   const [actionOpen, setActionOpen] = useState<string | null>(null);
+  const [masqueradeTarget, setMasqueradeTarget] = useState<{ userId: string; label: string } | null>(null);
+  const [masqueradeUserIdDraft, setMasqueradeUserIdDraft] = useState("");
+  const [masqueradeUserIdError, setMasqueradeUserIdError] = useState("");
+  const [masqueradePending, setMasqueradePending] = useState(false);
+  const [masqueradeError, setMasqueradeError] = useState("");
   const [bulkInviteOpen, setBulkInviteOpen] = useState(false);
   const [bulkEmails, setBulkEmails] = useState<string[]>([]);
   const [bulkInvalid, setBulkInvalid] = useState<string[]>([]);
@@ -98,6 +108,20 @@ export default function MembersTab({
   const [bulkFileName, setBulkFileName] = useState("");
   const [bulkChapterId, setBulkChapterId] = useState(myChapterId ?? "");
   const [bulkFirstName, setBulkFirstName] = useState("");
+
+  const confirmMasquerade = async () => {
+    if (!masqueradeTarget || !onMasquerade) return;
+    setMasqueradePending(true);
+    setMasqueradeError("");
+    const result = await onMasquerade(masqueradeTarget.userId, masqueradeTarget.label);
+    setMasqueradePending(false);
+    if (result.error) {
+      setMasqueradeError(result.error.message);
+      return;
+    }
+    setMasqueradeTarget(null);
+    setMasqueradeUserIdDraft("");
+  };
 
   const { data: memberStatuses } = useQuery({
     queryKey: ["admin-member-statuses", myChapterId],
@@ -706,6 +730,40 @@ export default function MembersTab({
       </AlertDialogContent>
     </AlertDialog>
 
+    {/* Act as member */}
+    <AlertDialog
+      open={!!masqueradeTarget}
+      onOpenChange={(open) => {
+        if (!open && !masqueradePending) {
+          setMasqueradeTarget(null);
+          setMasqueradeError("");
+        }
+      }}
+    >
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Act as this member?</AlertDialogTitle>
+          <AlertDialogDescription>
+            You will act as {masqueradeTarget?.label}. Changes will be saved as this member. Switch back from the banner to return to your admin account.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        {masqueradeError ? (
+          <p role="alert" className="text-sm text-destructive">{masqueradeError}</p>
+        ) : null}
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={masqueradePending}>Cancel</AlertDialogCancel>
+          <Button
+            type="button"
+            className="min-h-11"
+            disabled={masqueradePending}
+            onClick={() => { void confirmMasquerade(); }}
+          >
+            Act as this member
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+
     {/* Member actions dropdown */}
     <Dialog open={!!actionOpen} onOpenChange={(open) => { if (!open) setActionOpen(null); }}>
       <DialogContent className="max-w-xs">
@@ -766,6 +824,19 @@ export default function MembersTab({
                 >
                   <Trash2 className="w-4 h-4" /> Delete Permanently
                 </Button>
+                )}
+                {onMasquerade && canOfferMasquerade(isGlobalAdmin, m.user_id, masqueradeActive) && (
+                  <Button
+                    variant="outline"
+                    className="w-full justify-start gap-2 min-h-11"
+                    onClick={() => {
+                      setMasqueradeError("");
+                      setMasqueradeTarget({ userId: m.user_id, label: displayName });
+                      setActionOpen(null);
+                    }}
+                  >
+                    Act as this member
+                  </Button>
                 )}
               </div>
             </div>
@@ -853,6 +924,46 @@ export default function MembersTab({
         </div>
 
         <p className="text-xs text-muted-foreground">{filtered.length} member{filtered.length !== 1 ? "s" : ""} found</p>
+        {isGlobalAdmin && onMasquerade && !masqueradeActive && (
+          <form
+            onSubmit={(event: FormEvent) => {
+              event.preventDefault();
+              const userId = masqueradeUserIdDraft.trim();
+              if (!isUserId(userId)) {
+                setMasqueradeUserIdError("Enter a valid user id.");
+                return;
+              }
+              setMasqueradeUserIdError("");
+              setMasqueradeError("");
+              setMasqueradeTarget({ userId, label: userId });
+            }}
+            className="flex flex-col gap-2 sm:flex-row sm:items-end"
+          >
+            <div className="min-w-[200px] flex-1 space-y-1">
+              <Label htmlFor="masquerade-user-id">Act as user ID</Label>
+              <Input
+                id="masquerade-user-id"
+                value={masqueradeUserIdDraft}
+                onChange={(event) => {
+                  setMasqueradeUserIdDraft(event.target.value);
+                  setMasqueradeUserIdError("");
+                }}
+                aria-invalid={masqueradeUserIdError ? true : undefined}
+                aria-describedby={masqueradeUserIdError ? "masquerade-user-id-error" : undefined}
+                autoComplete="off"
+                className="h-11"
+              />
+              {masqueradeUserIdError ? (
+                <p id="masquerade-user-id-error" role="alert" className="text-sm text-destructive">
+                  {masqueradeUserIdError}
+                </p>
+              ) : null}
+            </div>
+            <Button type="submit" variant="outline" className="min-h-11">
+              Act as user
+            </Button>
+          </form>
+        )}
 
         <Card className="shadow-card">
           <CardContent className="p-0">

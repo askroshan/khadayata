@@ -3,6 +3,9 @@ project_id = "khadayataonline"
 [functions.admin-login-otp]
 verify_jwt = true
 
+[functions.masquerade]
+verify_jwt = true
+
 [functions.bulk-invite]
 verify_jwt = true
 

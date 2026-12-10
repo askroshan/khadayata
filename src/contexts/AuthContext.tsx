@@ -7,6 +7,16 @@ import {
   markAdminOtpVerifiedInSession,
 } from "@/lib/admin-otp";
 import {
+  abandonOpenMasquerade,
+  beginMasquerade,
+  discardMasqueradeOnSignOut,
+  endMasquerade,
+  syncMasqueradeState,
+  type BannerState,
+  type MasqueradeDeps,
+  type MasqueradeInvokeData,
+} from "@/lib/masquerade";
+import {
   DUPLICATE_SIGNUP_MESSAGE,
   isDuplicateSignup,
   normalizeSignupEmail,
@@ -23,9 +33,59 @@ interface AuthContextType {
   resendAdminOtp: () => Promise<{ error: Error | null }>;
   cancelAdminOtp: () => Promise<void>;
   signOut: () => Promise<void>;
+  masquerade: BannerState;
+  startMasquerade: (targetUserId: string, targetLabel: string) => Promise<{ error: Error | null }>;
+  stopMasquerade: () => Promise<{ error: Error | null }>;
+  abandonMasquerade: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
+
+function asInvokeData(value: unknown): MasqueradeInvokeData {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  return value as MasqueradeInvokeData;
+}
+
+/** supabase-js leaves non-2xx JSON on FunctionsHttpError.context, not on data. */
+async function readMasqueradeInvokeData(data: unknown, error: unknown): Promise<MasqueradeInvokeData> {
+  const parsed = asInvokeData(data);
+  if (parsed) return parsed;
+  const context = error && typeof error === "object" && "context" in error
+    ? (error as { context?: unknown }).context
+    : undefined;
+  if (context instanceof Response) {
+    const body = await context.clone().json().catch(() => null);
+    return asInvokeData(body);
+  }
+  return asInvokeData(context);
+}
+
+function masqueradeDeps(): MasqueradeDeps {
+  return {
+    storage: localStorage,
+    getSession: async () => {
+      const { data } = await supabase.auth.getSession();
+      return {
+        userId: data.session?.user?.id ?? null,
+        accessToken: data.session?.access_token ?? null,
+        refreshToken: data.session?.refresh_token ?? null,
+      };
+    },
+    invoke: async (body) => {
+      const { data, error } = await supabase.functions.invoke("masquerade", { body });
+      const payload = await readMasqueradeInvokeData(data, error);
+      return { data: payload, error: error ? { message: error.message } : null };
+    },
+    verifyOtp: async (args) => {
+      const { error } = await supabase.auth.verifyOtp(args);
+      return { error: error ? { message: error.message } : null };
+    },
+    setSession: async (tokens) => {
+      const { error } = await supabase.auth.setSession(tokens);
+      return { error: error ? { message: error.message } : null };
+    },
+  };
+}
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
@@ -33,19 +93,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [pendingAdminOtp, setPendingAdminOtp] = useState(false);
   const [checkingAdminOtp, setCheckingAdminOtp] = useState(false);
+  const [masquerade, setMasquerade] = useState<BannerState>({ active: false });
 
   useEffect(() => {
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      setSession(session);
-      setUser(session?.user ?? null);
-      if (!session) setPendingAdminOtp(false);
+    const applySession = (event: string, next: Session | null) => {
+      setSession(next);
+      setUser(next?.user ?? null);
+      const signedOut = event === "SIGNED_OUT" || (event === "GET_SESSION" && !next);
+      if (next || signedOut) {
+        setMasquerade(syncMasqueradeState(next?.user?.id ?? null, localStorage));
+      }
+      if (!next) setPendingAdminOtp(false);
       setLoading(false);
+    };
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, next) => {
+      applySession(event, next);
     });
 
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setSession(session);
-      setUser(session?.user ?? null);
-      setLoading(false);
+    supabase.auth.getSession().then(({ data: { session: next } }) => {
+      applySession("GET_SESSION", next);
     });
 
     return () => subscription.unsubscribe();
@@ -150,9 +217,45 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const signOut = async () => {
+    discardMasqueradeOnSignOut(localStorage);
+    setMasquerade({ active: false });
     if (user) clearAdminOtpVerifiedInSession(user.id);
     setPendingAdminOtp(false);
     await supabase.auth.signOut();
+  };
+
+  const startMasquerade = async (targetUserId: string, targetLabel: string) => {
+    try {
+      const result = await beginMasquerade(masqueradeDeps(), targetUserId, targetLabel);
+      if (result.error) {
+        const { data } = await supabase.auth.getSession();
+        setMasquerade(syncMasqueradeState(data.session?.user?.id ?? null, localStorage));
+        return { error: new Error(result.error) };
+      }
+      setMasquerade(syncMasqueradeState(targetUserId.trim(), localStorage));
+      return { error: null };
+    } catch (err) {
+      return { error: err instanceof Error ? err : new Error("Could not start masquerade.") };
+    }
+  };
+
+  const stopMasquerade = async () => {
+    try {
+      const result = await endMasquerade(masqueradeDeps());
+      const { data } = await supabase.auth.getSession();
+      setMasquerade(syncMasqueradeState(data.session?.user?.id ?? null, localStorage));
+      return { error: result.error ? new Error(result.error) : null };
+    } catch (err) {
+      return { error: err instanceof Error ? err : new Error("Could not switch back to your admin account.") };
+    }
+  };
+
+  const abandonMasquerade = async () => {
+    try {
+      await abandonOpenMasquerade(masqueradeDeps(), true);
+    } catch {
+      // Closing a leftover audit row must not block the admin session.
+    }
   };
 
   const isOtpGated = pendingAdminOtp || checkingAdminOtp;
@@ -172,6 +275,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         resendAdminOtp,
         cancelAdminOtp,
         signOut,
+        masquerade,
+        startMasquerade,
+        stopMasquerade,
+        abandonMasquerade,
       }}
     >
       {children}

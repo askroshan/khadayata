@@ -43,6 +43,14 @@ regular member (plus unverified members).
 - Chapter-scoped roles: a Chapter Admin's powers must be limited to their own
   chapter at the **database** layer. New policies must include the chapter
   predicate, not rely on UI filtering.
+- Global Admin masquerade swaps the Supabase session so `auth.uid()` is the
+  target user, and stores the admin session in `localStorage` so switch-back
+  works in every tab. It is never a client-only user id override. The
+  `masquerade` edge function allows it only after `has_role(auth.uid(),
+  'Global Admin')`, refuses another Global Admin, and writes
+  `masquerade_sessions` with the service role. Browser policies cannot insert,
+  update, or delete those rows. Sign-out discards the stashed admin session
+  instead of restoring it.
 
 ## 3. Database (Supabase)
 

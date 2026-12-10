@@ -1,4 +1,4 @@
-import { ReactNode, useState } from "react";
+import { ReactNode, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { useRoles } from "@/hooks/useRoles";
@@ -13,6 +13,7 @@ const LOGO = "/Screenshot_2026-03-16_at_9.18.14_AM.png";
 import { NotificationsPanel } from "@/components/NotificationsPanel";
 import { ProfileCompletionInterstitial } from "@/components/ProfileCompletionInterstitial";
 import { EngagementCtaBar } from "@/components/EngagementCtaBar";
+import { MasqueradeBanner } from "@/components/MasqueradeBanner";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 
@@ -162,10 +163,37 @@ function NavLinks({ onClick }: { onClick?: () => void }) {
 }
 
 export default function AppLayout({ children, title }: { children: ReactNode; title?: string }) {
-  const { user, signOut } = useAuth();
-  const { isAnyAdmin, isLoading: rolesLoading, roles } = useRoles();
+  const {
+    user,
+    signOut,
+    masquerade = { active: false as const },
+    stopMasquerade,
+    abandonMasquerade,
+  } = useAuth();
+  const { isAnyAdmin, isGlobalAdmin, isLoading: rolesLoading, roles } = useRoles();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [switchingBack, setSwitchingBack] = useState(false);
+  const [switchError, setSwitchError] = useState<string | null>(null);
+  const abandonedFor = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (rolesLoading || !isGlobalAdmin || !user || masquerade.active) return;
+    if (typeof abandonMasquerade !== "function") return;
+    if (abandonedFor.current === user.id) return;
+    abandonedFor.current = user.id;
+    void abandonMasquerade();
+  }, [rolesLoading, isGlobalAdmin, user, masquerade.active, abandonMasquerade]);
+
+  const handleSwitchBack = () => {
+    if (typeof stopMasquerade !== "function") return;
+    setSwitchingBack(true);
+    setSwitchError(null);
+    void stopMasquerade().then(({ error }) => {
+      setSwitchingBack(false);
+      if (error) setSwitchError(error.message);
+    });
+  };
 
   return (
     <div className="min-h-screen bg-background">
@@ -223,6 +251,14 @@ export default function AppLayout({ children, title }: { children: ReactNode; ti
           </div>
         </div>
       </header>
+      {masquerade.active ? (
+        <MasqueradeBanner
+          targetLabel={masquerade.targetLabel}
+          onSwitchBack={handleSwitchBack}
+          pending={switchingBack}
+          error={switchError}
+        />
+      ) : null}
 
       <div className="flex">
         {/* Desktop sidebar */}
