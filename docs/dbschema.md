@@ -19,7 +19,8 @@ Primary table storing all community member records. A record is auto-created via
 | Column | Type | Nullable | Default | Description |
 |--------|------|----------|---------|-------------|
 | id | uuid | No | gen_random_uuid() | Primary key |
-| user_id | uuid | No | — | Foreign key to auth.users |
+| user_id | uuid | No | — | Foreign key to auth.users. Unique. |
+| email | text | Yes | — | Normalized account email. At most one member row per non-blank value. |
 | chapter_id | uuid | Yes | — | Foreign key to chapters |
 | global_id | text | Yes | — | Unique global identifier (e.g. KHDINGJ AHM26000001Z) |
 | verification_level | smallint | No | 0 | 0=L0 Unverified, 1=L1 Vouched (2 vouches), 2=L2 Verified (3 L1+ vouches + KYC doc), 3=L3 Senior (admin-granted) |
@@ -339,6 +340,8 @@ One record per member. Unique constraint on `member_id`.
 
 **visibility:** `members` or `public`
 
+Existing live profiles that already share a contact email are left unchanged. A new live profile cannot reuse a normalized `contact_email`, or a member email that already has a live profile.
+
 **preferences JSONB shape:**
 ```json
 {
@@ -348,6 +351,21 @@ One record per member. Unique constraint on `member_id`.
   "location": ["Gujarat", "Maharashtra"]
 }
 ```
+
+### matrimonial_profiles_archive
+
+Snapshot written before a signed-in owner removes their own live profile. The site does not read this table. RLS denies SELECT, INSERT, UPDATE, and DELETE for `authenticated`. Writes happen only inside `archive_and_delete_own_matrimonial_profile`, which copies the row here and then deletes it from `matrimonial_profiles`.
+
+| Column | Type | Nullable | Default |
+|--------|------|----------|---------|
+| id | uuid | No | gen_random_uuid() |
+| source_profile_id | uuid | No | — |
+| member_id | uuid | Yes | — |
+| contact_email | text | Yes | — |
+| owner_email | text | Yes | — |
+| archived_by | uuid | Yes | — |
+| archived_at | timestamptz | No | now() |
+| profile | jsonb | No | — |
 
 ---
 

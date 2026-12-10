@@ -10,6 +10,7 @@ Generates 4 A4 PDFs on the 1st of every month:
 
 Privacy:
   - Candidate email addresses are NEVER included in any generated PDF.
+  - Deleted, suspended, and archived matrimonial profiles are omitted from every PDF.
 
 Ad Pages:
   - Pulls active A4-sized PDFs from the `matrimonial_ad_pdfs` table (managed in Admin)
@@ -44,7 +45,11 @@ from PIL import ImageOps
 from PIL.Image import Resampling
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from matrimonial_pdf_helpers import build_profile_sections, compute_member_age
+from matrimonial_pdf_helpers import (
+    active_profiles_for_monthly_pdf,
+    build_profile_sections,
+    compute_member_age,
+)
 from reportlab.lib.colors import black, blue
 from reportlab.lib.enums import TA_CENTER, TA_LEFT
 from reportlab.lib.pagesizes import A4
@@ -127,7 +132,10 @@ def is_excluded_member(member: dict[str, Any]) -> bool:
     return False
 
 
-def categorize_profiles(profiles: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+def categorize_profiles(
+    profiles: list[dict[str, Any]],
+    archived_ids: set[str] | None = None,
+) -> dict[str, list[dict[str, Any]]]:
     """
     Split active matrimonial profiles into the 4 monthly PDF buckets:
       - nri-boys
@@ -135,6 +143,7 @@ def categorize_profiles(profiles: list[dict[str, Any]]) -> dict[str, list[dict[s
       - india-boys
       - india-girls
     Each bucket is sorted by age ascending, then first_name ascending.
+    Deleted, suspended, and archived profiles are left out of every bucket.
     """
     buckets: dict[str, list[dict[str, Any]]] = {
         "nri-boys": [],
@@ -143,9 +152,7 @@ def categorize_profiles(profiles: list[dict[str, Any]]) -> dict[str, list[dict[s
         "india-girls": [],
     }
 
-    for p in profiles:
-        if p.get("is_deleted") or p.get("suspended"):
-            continue
+    for p in active_profiles_for_monthly_pdf(profiles, archived_ids):
         member = p.get("member") or {}
         if is_excluded_member(member):
             continue
@@ -178,32 +185,79 @@ def categorize_profiles(profiles: list[dict[str, Any]]) -> dict[str, list[dict[s
 
 # ── Data Loading ──────────────────────────────────────────────────────────────
 
-def load_data_from_json_file(path: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+def load_data_from_json_file(
+    path: str,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], set[str]]:
     with open(path, "r", encoding="utf-8") as f:
         payload = json.load(f)
     if isinstance(payload, dict):
-        return list(payload.get("profiles") or []), list(payload.get("ad_pdfs") or [])
+        archived_ids = {
+            str(profile_id)
+            for profile_id in (payload.get("archived_profile_ids") or [])
+            if str(profile_id).strip()
+        }
+        return list(payload.get("profiles") or []), list(payload.get("ad_pdfs") or []), archived_ids
     raise ValueError(f"Expected JSON object in {path}")
 
 
-def fetch_supabase_data(supabase_url: str, service_role_key: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+def fetch_archived_profile_ids(supabase_url: str, headers: dict[str, str]) -> set[str]:
+    """Source ids already copied into matrimonial_profiles_archive.
+
+    A missing archive table (404) returns an empty set so older databases
+    still generate PDFs. Every other error fails the run.
+    """
+    archived_ids: set[str] = set()
+    offset = 0
+    page_size = 1000
+    while True:
+        archive_url = (
+            f"{supabase_url.rstrip('/')}/rest/v1/matrimonial_profiles_archive"
+            f"?select=source_profile_id&limit={page_size}&offset={offset}"
+        )
+        resp = requests.get(archive_url, headers=headers, timeout=30)
+        if resp.status_code == 404:
+            return set()
+        resp.raise_for_status()
+        rows = resp.json()
+        if not isinstance(rows, list):
+            raise RuntimeError("matrimonial_profiles_archive did not return a list")
+        if not rows:
+            break
+        for row in rows:
+            source_id = str((row or {}).get("source_profile_id") or "").strip()
+            if source_id:
+                archived_ids.add(source_id)
+        if len(rows) < page_size:
+            break
+        offset += page_size
+    return archived_ids
+
+
+def fetch_supabase_data(
+    supabase_url: str,
+    service_role_key: str,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], set[str]]:
     headers = {
         "apikey": service_role_key,
         "Authorization": f"Bearer {service_role_key}",
         "Accept": "application/json",
     }
 
-    # Fetch active matrimonial profiles with member details
+    # Fetch active matrimonial profiles with member details.
+    # Deleted and archived rows are excluded again before categorization.
     profiles_url = (
         f"{supabase_url.rstrip('/')}/rest/v1/matrimonial_profiles"
         "?select=*,member:members!matrimonial_profiles_member_id_fkey("
         "id,global_id,first_name,last_name,gender,dob,birth_year,birth_month,photo_url,social_links,chapters(name))"
         "&is_deleted=eq.false"
+        "&deleted_at=is.null"
         "&limit=5000"
     )
     resp = requests.get(profiles_url, headers=headers, timeout=30)
     resp.raise_for_status()
     profiles = resp.json()
+    archived_ids = fetch_archived_profile_ids(supabase_url, headers)
+    profiles = active_profiles_for_monthly_pdf(profiles, archived_ids)
 
     # Fetch active A4 ad PDFs in display order
     ads_url = (
@@ -216,7 +270,7 @@ def fetch_supabase_data(supabase_url: str, service_role_key: str) -> tuple[list[
     ads_resp.raise_for_status()
     ad_pdfs = ads_resp.json()
 
-    return profiles, ad_pdfs
+    return profiles, ad_pdfs, archived_ids
 
 
 # ── Image & QR Helpers ────────────────────────────────────────────────────────
@@ -625,9 +679,9 @@ def main() -> int:
     )
 
     if data_json_file:
-        profiles, ad_pdf_rows = load_data_from_json_file(data_json_file)
+        profiles, ad_pdf_rows, archived_ids = load_data_from_json_file(data_json_file)
     elif supabase_url and service_role_key:
-        profiles, ad_pdf_rows = fetch_supabase_data(supabase_url, service_role_key)
+        profiles, ad_pdf_rows, archived_ids = fetch_supabase_data(supabase_url, service_role_key)
     else:
         print(
             "Error: Either DATA_JSON_FILE or (SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY) are required.",
@@ -636,7 +690,7 @@ def main() -> int:
         return 1
 
     date_str = datetime.now(timezone.utc).strftime("%Y%m%d")
-    buckets = categorize_profiles(profiles)
+    buckets = categorize_profiles(profiles, archived_ids)
 
     with tempfile.TemporaryDirectory() as tmpdir:
         out_dir = output_dir_env or tmpdir

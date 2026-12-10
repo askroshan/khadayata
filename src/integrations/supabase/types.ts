@@ -2624,10 +2624,44 @@ export type Database = {
           },
         ]
       }
+      matrimonial_profiles_archive: {
+        Row: {
+          id: string
+          source_profile_id: string
+          member_id: string | null
+          contact_email: string | null
+          owner_email: string | null
+          archived_by: string | null
+          archived_at: string
+          profile: Json
+        }
+        Insert: {
+          id?: string
+          source_profile_id: string
+          member_id?: string | null
+          contact_email?: string | null
+          owner_email?: string | null
+          archived_by?: string | null
+          archived_at?: string
+          profile: Json
+        }
+        Update: {
+          id?: string | null
+          source_profile_id?: string
+          member_id?: string | null
+          contact_email?: string | null
+          owner_email?: string | null
+          archived_by?: string | null
+          archived_at?: string | null
+          profile?: Json
+        }
+        Relationships: []
+      }
       members: {
         Row: {
           id: string
           user_id: string
+          email: string | null
           chapter_id: string | null
           global_id: string | null
           verification_level: number
@@ -2661,6 +2695,7 @@ export type Database = {
         Insert: {
           id?: string
           user_id: string
+          email?: string | null
           chapter_id?: string | null
           global_id?: string | null
           verification_level?: number
@@ -2694,6 +2729,7 @@ export type Database = {
         Update: {
           id?: string | null
           user_id?: string
+          email?: string | null
           chapter_id?: string | null
           global_id?: string | null
           verification_level?: number | null
@@ -4067,6 +4103,10 @@ export type Database = {
       accept_family_invitation: {
         Args: { p_token: string; p_acceptee_member_id: string }
         Returns: Json
+      }
+      archive_and_delete_own_matrimonial_profile: {
+        Args: { p_profile_id: string }
+        Returns: undefined
       }
       assign_role: {
         Args: { p_member_id: string; p_role_id: string; p_chapter_id?: string }

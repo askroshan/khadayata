@@ -36,6 +36,18 @@ export default defineConfig({
           functions: 90,
           branches: 70,
         },
+        "src/lib/signup-uniqueness.ts": {
+          statements: 100,
+          lines: 100,
+          functions: 100,
+          branches: 100,
+        },
+        "src/lib/matrimonial-profile-archive.ts": {
+          statements: 100,
+          lines: 100,
+          functions: 100,
+          branches: 100,
+        },
       },
     },
   },

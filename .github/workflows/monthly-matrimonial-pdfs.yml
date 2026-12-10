@@ -76,7 +76,23 @@ jobs:
                   AND mp.deleted_at IS NULL
                   AND COALESCE(mp.suspended, false) = false
                   AND lower(trim(COALESCE(m.first_name, ''))) <> 'e2e'
+                  AND (
+                    to_regclass('public.matrimonial_profiles_archive') IS NULL
+                    OR NOT EXISTS (
+                      SELECT 1
+                      FROM public.matrimonial_profiles_archive a
+                      WHERE a.source_profile_id = mp.id
+                    )
+                  )
               ), '[]'::jsonb),
+              'archived_profile_ids', CASE
+                WHEN to_regclass('public.matrimonial_profiles_archive') IS NULL THEN '[]'::jsonb
+                ELSE COALESCE((
+                  SELECT jsonb_agg(a.source_profile_id)
+                  FROM public.matrimonial_profiles_archive a
+                  WHERE a.source_profile_id IS NOT NULL
+                ), '[]'::jsonb)
+              END,
               'ad_pdfs', (SELECT ad_pdfs FROM ad_data)
             )::text;
           "

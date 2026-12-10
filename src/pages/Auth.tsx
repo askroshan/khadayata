@@ -15,6 +15,7 @@ import { useTotalMemberCount, useTotalChapterCount, useTotalCountryCount } from 
 import { safeErrorMessage } from "@/lib/error-utils";
 import { isDisposableEmailDomain } from "../../supabase/functions/send-email/provider";
 import { normalizeOtpCode } from "@/lib/admin-otp";
+import { normalizeSignupEmail } from "@/lib/signup-uniqueness";
 
 const LOGO = "/Screenshot_2026-03-16_at_9.18.14_AM.png";
 
@@ -85,13 +86,14 @@ export default function Auth() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const emailResult = emailSchema.safeParse(email);
+    const normalizedEmail = normalizeSignupEmail(email);
+    const emailResult = emailSchema.safeParse(normalizedEmail);
     if (!emailResult.success) { toast({ title: "Invalid email", description: emailResult.error.errors[0].message, variant: "destructive" }); return; }
     const pwResult = passwordSchema.safeParse(password);
     if (!pwResult.success) { toast({ title: "Invalid password", description: pwResult.error.errors[0].message, variant: "destructive" }); return; }
     setSubmitting(true);
     if (isSignUp) {
-      if (isDisposableEmailDomain(email)) {
+      if (isDisposableEmailDomain(normalizedEmail)) {
         setSubmitting(false);
         toast({
           title: "Temporary email not allowed",
@@ -109,7 +111,7 @@ export default function Auth() {
               "Content-Type": "application/json",
               Apikey: import.meta.env.VITE_SUPABASE_ANON_KEY,
             },
-            body: JSON.stringify({ email }),
+            body: JSON.stringify({ email: normalizedEmail }),
           },
         );
         if (verifyRes.status === 422) {
@@ -129,7 +131,7 @@ export default function Auth() {
         // If the verification function is unreachable in local dev, local disposable check already ran above.
       }
     }
-    const result = isSignUp ? await signUp(email, password) : await signIn(email, password);
+    const result = isSignUp ? await signUp(normalizedEmail, password) : await signIn(normalizedEmail, password);
     setSubmitting(false);
     if (result.error) { toast({ title: "Error", description: safeErrorMessage(result.error, isSignUp ? "We could not create your account. Please try again." : "The email or password you entered is incorrect."), variant: "destructive" }); }
     else if (isSignUp) { toast({ title: "Check your email", description: "We've sent you a verification link." }); }

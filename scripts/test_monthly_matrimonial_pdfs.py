@@ -12,6 +12,7 @@ from datetime import date
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from matrimonial_pdf_helpers import (  # type: ignore[import-not-found]
+    active_profiles_for_monthly_pdf,
     build_profile_sections,
     compute_member_age,
     format_birth_field,
@@ -278,6 +279,43 @@ class MatrimonialPdfHelpersTest(unittest.TestCase):
         # 4. Nothing provided -> omitted
         self.assertIsNone(format_birth_field({"dob": None, "birth_year": None, "birth_month": None}))
         self.assertIsNone(compute_member_age({}, today=ref))
+
+
+class MonthlyPdfDeletedProfileExclusionTest(unittest.TestCase):
+    def test_deleted_and_archived_profiles_are_omitted(self) -> None:
+        live = {"id": "live-1", "is_deleted": False, "deleted_at": None, "suspended": False}
+        soft_deleted = {"id": "soft-1", "is_deleted": True, "deleted_at": "2026-12-10T00:00:00Z"}
+        deleted_at_only = {"id": "stamp-1", "is_deleted": False, "deleted_at": "2026-12-10T00:00:00Z"}
+        archived_still_listed = {"id": "arch-1", "is_deleted": False, "deleted_at": None}
+        suspended = {"id": "susp-1", "is_deleted": False, "suspended": True}
+
+        kept = active_profiles_for_monthly_pdf(
+            [live, soft_deleted, deleted_at_only, archived_still_listed, suspended],
+            archived_ids={"arch-1"},
+        )
+
+        self.assertEqual([p["id"] for p in kept], ["live-1"])
+
+    def test_workflow_and_generator_exclude_archive_rows(self) -> None:
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(
+            os.path.join(root, ".github/workflows/monthly-matrimonial-pdfs.yml"),
+            encoding="utf-8",
+        ) as workflow_file:
+            workflow = workflow_file.read()
+        with open(
+            os.path.join(os.path.dirname(__file__), "generate_monthly_matrimonial_pdfs.py"),
+            encoding="utf-8",
+        ) as generator_file:
+            generator = generator_file.read()
+
+        self.assertIn("matrimonial_profiles_archive", workflow)
+        self.assertIn("source_profile_id", workflow)
+        self.assertIn("mp.is_deleted = false", workflow)
+        self.assertIn("mp.deleted_at IS NULL", workflow)
+        self.assertIn("active_profiles_for_monthly_pdf", generator)
+        self.assertIn("deleted_at=is.null", generator)
+        self.assertIn("matrimonial_profiles_archive", generator)
 
 
 if __name__ == "__main__":
