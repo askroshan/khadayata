@@ -212,6 +212,12 @@ user correction, or operational gotcha must append an entry here (see
   - Enforce `eslint` (`react-hooks/rules-of-hooks`) across `src/App.tsx`, `src/pages`, `src/components`, `src/hooks`, `src/contexts`, and `src/lib` in `.github/workflows/ci.yml`.
 - **Regression tests**: `src/test/matrimonial-profile-detail-hooks.test.tsx`, `e2e/public-routes.spec.ts`.
 
+### 2026-12-10 — Signup duplicates and matrimonial delete-without-archive
+- **Symptom**: A second signup for an existing email could be treated as a new account, because GoTrue sometimes returns no error and a user with an empty `identities` array. `members.email` and `matrimonial_profiles.contact_email` did not reject a second live profile. Members could not remove their own matrimonial profile; moderation only set `is_deleted`.
+- **Root cause**: `AuthContext.signUp` treated any error-free `signUp` response as success and sent another verification email. There was no archive table and no owner delete path. Client `DELETE` on `matrimonial_profiles` stays limited to Global Admin and Data Steward.
+- **Guardrail**: Normalize the signup email, treat “already registered” and an empty `identities` array as a duplicate, and do not send another verification email. Keep `on_auth_user_created` attached to `auth.users` so signup inserts the member row. One normalized email has one member row and at most one live matrimonial profile. An owner delete runs only inside `archive_and_delete_own_matrimonial_profile`, which inserts `matrimonial_profiles_archive` and then deletes the live row in the same transaction. Do not add a client `DELETE` policy for members. Monthly PDF export must also drop `is_deleted`, `deleted_at`, and any id present in `matrimonial_profiles_archive`.
+- **Regression tests**: `src/test/signup-uniqueness.test.ts`, `src/test/matrimonial-profile-archive.test.ts`, `src/test/matrimonial-archive-delete.db.test.ts`, `e2e/account-signup-login.spec.ts`, `e2e/matrimonial-profile-archive.spec.ts`, `scripts/test_monthly_matrimonial_pdfs.py`.
+
 
 
 

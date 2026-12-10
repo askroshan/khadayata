@@ -10,6 +10,17 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogTrigger } from "@/components/ui/dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import { Separator } from "@/components/ui/separator";
 import { useToast } from "@/hooks/use-toast";
 import { AvatarUpload } from "@/components/AvatarUpload";
@@ -23,6 +34,7 @@ import { resolveMemberPhotoUrl, collectMatrimonialGalleryPhotos } from "@/lib/me
 import { syncMemberPhotoEverywhere, removeMemberMatrimonialGalleryPhoto } from "@/lib/member-photo-sync";
 import { formatCitizenships } from "@/lib/citizenship";
 import { safeErrorMessage } from "@/lib/error-utils";
+import { isProfileTiedToAccount, normalizeProfileEmail } from "@/lib/matrimonial-profile-archive";
 import { InfoChip } from "@/components/matrimonial/InfoChip";
 import { ProfileDetailDialog } from "@/components/matrimonial/ProfileDetailDialog";
 import { ProfileForm } from "@/components/matrimonial/ProfileForm";
@@ -151,16 +163,23 @@ export default function Matrimonial() {
   const [rishtaForm, setRishtaForm] = useState({ family_contact_name: "", family_contact_phone: "", message: "" });
 
   const { data: myProfile } = useQuery({
-    queryKey: ["my-matrimonial"],
+    queryKey: ["my-matrimonial", member?.id, user?.email],
     queryFn: async () => {
       if (!member) return null;
+      const email = normalizeProfileEmail(user?.email);
+      const ors = [`member_id.eq.${member.id}`, `guardian_member_id.eq.${member.id}`];
+      if (email && !email.includes(",")) ors.push(`contact_email.ilike.${email}`);
       const { data } = await supabase
         .from("matrimonial_profiles")
         .select("*, member:members!matrimonial_profiles_member_id_fkey(id, global_id, first_name, last_name, gender, dob, birth_year, birth_month, photo_url, chapters(name))")
-        .or(`member_id.eq.${member.id},guardian_member_id.eq.${member.id}`)
+        .or(ors.join(","))
         .eq("is_deleted", false);
       const rows = (data ?? []) as MatrimonialProfile[];
-      return rows.find((r) => r.member_id === member.id) ?? rows[0] ?? null;
+      const session = { email: user?.email, userId: user?.id };
+      return rows.find((r) => r.member_id === member.id)
+        ?? rows.find((r) => isProfileTiedToAccount({ contactEmail: r.contact_email, memberEmail: null, memberUserId: null }, session))
+        ?? rows[0]
+        ?? null;
     },
     enabled: !!member,
   });
@@ -252,6 +271,24 @@ export default function Matrimonial() {
       return (data ?? []) as MatrimonialProfile[];
     },
     enabled: !!canManageMatrimonial,
+  });
+
+  const deleteOwnProfile = useMutation({
+    mutationFn: async (profileId: string) => {
+      const { error } = await supabase.rpc("archive_and_delete_own_matrimonial_profile", {
+        p_profile_id: profileId,
+      });
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      toast({ title: "Profile deleted", description: "Your matrimonial profile was archived and removed from the site." });
+      queryClient.invalidateQueries({ queryKey: ["my-matrimonial"] });
+      queryClient.invalidateQueries({ queryKey: ["matrimonial-profiles"] });
+      queryClient.invalidateQueries({ queryKey: ["public-matrimonial"] });
+      queryClient.invalidateQueries({ queryKey: ["home-latest-matrimonial-blocks"] });
+      queryClient.invalidateQueries({ queryKey: ["admin-matrimonial-profiles"] });
+    },
+    onError: (err: Error) => toast({ title: "Error", description: safeErrorMessage(err, "Could not delete your profile."), variant: "destructive" }),
   });
 
   const moderateProfile = useMutation({
@@ -668,16 +705,51 @@ export default function Matrimonial() {
               {/* ── My Profile Tab ── */}
               <TabsContent value="myprofile">
                 <Card className="shadow-elevated">
-                  <CardHeader className="flex flex-row items-center justify-between">
+                  <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div>
                       <CardTitle className="font-display flex items-center gap-2">
                         <User className="w-5 h-5 text-secondary" /> My Matrimonial Profile
                       </CardTitle>
                       <CardDescription>Your profile as seen by potential matches</CardDescription>
                     </div>
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                    {isProfileTiedToAccount(
+                      {
+                        contactEmail: myProfile.contact_email,
+                        memberEmail: myProfile.member_id === member?.id ? ((member as { email?: string | null } | null)?.email ?? null) : null,
+                        memberUserId: myProfile.member_id === member?.id ? (member?.user_id ?? null) : null,
+                      },
+                      { email: user?.email, userId: user?.id },
+                    ) && (
+                      <AlertDialog>
+                        <AlertDialogTrigger asChild>
+                          <Button type="button" variant="outline" className="min-h-11 text-destructive border-destructive/40 hover:text-destructive">
+                            <Trash2 className="w-3.5 h-3.5 mr-1" /> Delete my matrimonial profile
+                          </Button>
+                        </AlertDialogTrigger>
+                        <AlertDialogContent>
+                          <AlertDialogHeader>
+                            <AlertDialogTitle>Delete your matrimonial profile?</AlertDialogTitle>
+                            <AlertDialogDescription>
+                              Your profile will be archived and then removed. It will no longer appear on the site.
+                            </AlertDialogDescription>
+                          </AlertDialogHeader>
+                          <AlertDialogFooter>
+                            <AlertDialogCancel className="min-h-11">Cancel</AlertDialogCancel>
+                            <AlertDialogAction
+                              className="min-h-11 bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                              disabled={deleteOwnProfile.isPending}
+                              onClick={() => deleteOwnProfile.mutate(myProfile.id)}
+                            >
+                              Delete profile
+                            </AlertDialogAction>
+                          </AlertDialogFooter>
+                        </AlertDialogContent>
+                      </AlertDialog>
+                    )}
                     <Dialog open={editProfileOpen} onOpenChange={setEditProfileOpen}>
                       <DialogTrigger asChild>
-                        <Button variant="outline" size="sm"><Pencil className="w-3.5 h-3.5 mr-1" /> Edit Profile</Button>
+                        <Button variant="outline" className="min-h-11"><Pencil className="w-3.5 h-3.5 mr-1" /> Edit Profile</Button>
                       </DialogTrigger>
                       <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
                         <DialogHeader>
@@ -693,6 +765,7 @@ export default function Matrimonial() {
                         />
                       </DialogContent>
                     </Dialog>
+                    </div>
                   </CardHeader>
                   <CardContent>
                     <div className="space-y-6">

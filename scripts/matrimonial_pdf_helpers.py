@@ -528,3 +528,30 @@ def build_profile_sections(profile: dict[str, Any], age: int | None) -> dict[str
         "career_lifestyle": career_lifestyle,
         "family_partner": family_partner,
     }
+
+
+def profile_is_omitted_from_monthly_pdf(
+    profile: dict[str, Any],
+    archived_ids: set[str] | None = None,
+) -> bool:
+    """True when a profile must not appear in a monthly matrimonial PDF.
+
+    Soft-deleted rows, rows with a deletion timestamp, suspended rows, and
+    rows whose id was archived are omitted. A hard-deleted row is already
+    gone from matrimonial_profiles; the archive id set covers a live row
+    that still shares an archived source id.
+    """
+    if profile.get("is_deleted") or profile.get("deleted_at") or profile.get("suspended"):
+        return True
+    profile_id = str(profile.get("id") or "").strip()
+    if profile_id and archived_ids and profile_id in archived_ids:
+        return True
+    return False
+
+
+def active_profiles_for_monthly_pdf(
+    profiles: list[dict[str, Any]],
+    archived_ids: set[str] | None = None,
+) -> list[dict[str, Any]]:
+    archived = {str(profile_id) for profile_id in (archived_ids or set()) if str(profile_id).strip()}
+    return [profile for profile in profiles if not profile_is_omitted_from_monthly_pdf(profile, archived)]

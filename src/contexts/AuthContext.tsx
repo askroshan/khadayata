@@ -6,6 +6,11 @@ import {
   isValidOtpCode,
   markAdminOtpVerifiedInSession,
 } from "@/lib/admin-otp";
+import {
+  DUPLICATE_SIGNUP_MESSAGE,
+  isDuplicateSignup,
+  normalizeSignupEmail,
+} from "@/lib/signup-uniqueness";
 
 interface AuthContextType {
   user: User | null;
@@ -47,15 +52,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signUp = async (email: string, password: string) => {
-    const { error } = await supabase.auth.signUp({
-      email,
+    const normalized = normalizeSignupEmail(email);
+    const { data, error } = await supabase.auth.signUp({
+      email: normalized,
       password,
       options: { emailRedirectTo: `${window.location.origin}/dashboard` },
     });
+    if (isDuplicateSignup({ error, user: data?.user ?? null })) {
+      return { error: new Error(DUPLICATE_SIGNUP_MESSAGE) };
+    }
     if (!error) {
       try {
         const { error: emailErr } = await supabase.functions.invoke("send-reset-email", {
-          body: { email, type: "signup", redirect_origin: window.location.origin },
+          body: { email: normalized, type: "signup", redirect_origin: window.location.origin },
         });
         if (emailErr) throw emailErr;
       } catch (emailErr) {
