@@ -17,12 +17,14 @@ const FUNCTIONS = readdirSync(ROOT).filter((d) => {
 });
 
 describe("edge function inventory", () => {
-  it("lists all 12 deployed function entrypoints", () => {
+  it("lists every deployed function entrypoint", () => {
     expect(FUNCTIONS.sort()).toEqual([
+      "admin-login-otp",
       "bulk-invite",
       "delete-user",
       "generate-global-id",
       "invite-member",
+      "masquerade",
       "send-email",
       "send-reminder",
       "send-reset-email",
@@ -30,6 +32,7 @@ describe("edge function inventory", () => {
       "send-sms-campaign",
       "send-whatsapp",
       "sitemap",
+      "verify-email",
       "weekly-digest",
     ].sort());
   });
@@ -42,7 +45,7 @@ describe("edge function auth / CORS contracts", () => {
       expect(src).toMatch(/OPTIONS/);
       expect(src).toMatch(/Access-Control-Allow-Origin|corsHeaders|CORS/);
       // Destructive or privileged functions must check Authorization / service role / admin
-      if (["delete-user", "send-sms", "send-sms-campaign", "send-whatsapp", "bulk-invite", "invite-member", "send-reminder", "generate-global-id"].includes(name)) {
+      if (["delete-user", "send-sms", "send-sms-campaign", "send-whatsapp", "bulk-invite", "invite-member", "send-reminder", "generate-global-id", "masquerade"].includes(name)) {
         expect(src).toMatch(/Authorization|service_role|has_role|getUser|admin/i);
       }
     });
@@ -103,6 +106,17 @@ describe("edge function domain specifics", () => {
     expect(src).toMatch(/WHATSAPP_PHONE_NUMBER_ID/);
     expect(src).toMatch(/WhatsApp API not configured/);
     expect(src).toMatch(/template_id and recipient_phone required/);
+  });
+
+  it("masquerade is Global Admin only, mints a magic link, and does not send email", () => {
+    const src = readFn("masquerade");
+    expect(src).toMatch(/Authorization/);
+    expect(src).toMatch(/has_role/);
+    expect(src).toMatch(/Global Admin/);
+    expect(src).toMatch(/generateLink/);
+    expect(src).toMatch(/masqueradeSessionInsert/);
+    expect(src).not.toMatch(/send-email/);
+    expect(src).not.toMatch(/DELETE FROM/);
   });
 
   it("send-sms-campaign requires Authorization and Easify from-number stripping", () => {

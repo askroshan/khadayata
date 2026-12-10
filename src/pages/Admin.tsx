@@ -40,7 +40,7 @@ import BulkContentTab from "@/components/admin/BulkContentTab";
 import MatrimonialAdsTab from "@/components/admin/MatrimonialAdsTab";
 
 export default function Admin() {
-  const { user, loading } = useAuth();
+  const { user, loading, startMasquerade, masquerade } = useAuth();
   const {
     isAnyAdmin,
     roles,
@@ -324,6 +324,8 @@ export default function Admin() {
                 canInvite={canInviteMembers}
                 canSendReminders={isGlobalAdmin || isChapterAdmin}
                 isGlobalAdmin={isGlobalAdmin}
+                masqueradeActive={masquerade.active}
+                onMasquerade={isGlobalAdmin ? startMasquerade : undefined}
               />
             </TabsContent>
           )}

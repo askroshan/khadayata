@@ -19,7 +19,7 @@ export default defineConfig({
       reportsDirectory: "./coverage",
       // Still emit reports when a live-Kong suite flakes so integrators can read honest %.
       reportOnFailure: true,
-      include: ["src/**/*.{ts,tsx}"],
+      include: ["src/**/*.{ts,tsx}", "supabase/functions/masquerade/policy.ts"],
       exclude: [
         "src/test/**",
         "src/integrations/supabase/types.ts",
@@ -43,6 +43,18 @@ export default defineConfig({
           branches: 100,
         },
         "src/lib/matrimonial-profile-archive.ts": {
+          statements: 100,
+          lines: 100,
+          functions: 100,
+          branches: 100,
+        },
+        "src/lib/masquerade.ts": {
+          statements: 100,
+          lines: 100,
+          functions: 100,
+          branches: 100,
+        },
+        "supabase/functions/masquerade/policy.ts": {
           statements: 100,
           lines: 100,
           functions: 100,

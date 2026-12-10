@@ -48,6 +48,34 @@ describe("RLS column-protection invariants (live DB)", () => {
     expect(error?.code).toBe("42501");
   });
 
+  it("anon and a non-admin cannot insert masquerade_sessions", async () => {
+    const row = {
+      admin_user_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      target_user_id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    };
+    const anonInsert = await supabase.from("masquerade_sessions").insert(row);
+    const missing =
+      anonInsert.error?.code === "PGRST205" ||
+      /schema cache|does not exist/i.test(anonInsert.error?.message ?? "");
+    if (missing) {
+      console.warn("masquerade_sessions is not migrated on this database; RLS check not run");
+      return;
+    }
+    expect(anonInsert.error?.code).toBe("42501");
+
+    const member = createClient(url, anonKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const { error: signInError } = await member.auth.signInWithPassword({
+      email: "member@khadayataonline.com",
+      password: "TestPass123!",
+    });
+    expect(signInError).toBeNull();
+    const memberInsert = await member.from("masquerade_sessions").insert(row);
+    expect(memberInsert.error?.code).toBe("42501");
+    await member.auth.signOut();
+  });
+
   it("guard triggers block privilege columns: verification_level, verified, oral history status", async () => {
     // Probe information_schema via rpc is not available; instead assert via
     // pg catalogs exposed through the pg_meta? Not available to anon either.
