@@ -7,12 +7,13 @@
 | Name | Email | Role | Scope |
 |---|---|---|---|
 | Roshan Shah | roshan@khadayataonline.com | Global Admin | Platform-wide |
+| Roshan Shah | roshan@cogdina.com | Global Admin | Platform-wide |
 | Rushik Shah | rushik@alakmalak.com | Chapter Admin | Ahmedabad |
 | Rushik Shah | rushik@alakmalak.com | Committee Chair | Ahmedabad |
 
 ### Global Admin Login
 
-- **Email:** roshan@khadayataonline.com
+- **Emails:** roshan@khadayataonline.com and roshan@cogdina.com
 - **Password:** Managed securely — not stored in this file.
 - The account was created via migration `create_global_admin_roshan_20261003`.
 - Verification level is 0 (unverified). The Global Admin role assignment
