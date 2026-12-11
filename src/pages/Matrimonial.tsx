@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogTrigger } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -34,10 +34,10 @@ import { resolveMemberPhotoUrl, collectMatrimonialGalleryPhotos } from "@/lib/me
 import { syncMemberPhotoEverywhere, removeMemberMatrimonialGalleryPhoto } from "@/lib/member-photo-sync";
 import { formatCitizenships } from "@/lib/citizenship";
 import { safeErrorMessage } from "@/lib/error-utils";
-import { isOwnMatrimonialProfile, isProfileTiedToAccount, matrimonialManageMode, normalizeProfileEmail } from "@/lib/matrimonial-profile-archive";
+import { isOwnMatrimonialProfile, isProfileTiedToAccount, matrimonialManageMode, normalizeProfileEmail, ownMatrimonialProfileFilters, partnerPreferenceLines } from "@/lib/matrimonial-profile-archive";
 import { InfoChip } from "@/components/matrimonial/InfoChip";
 import { ProfileDetailDialog } from "@/components/matrimonial/ProfileDetailDialog";
-import { ProfileForm } from "@/components/matrimonial/ProfileForm";
+import { PROFILE_FORM_PARTNER_STEP, ProfileForm } from "@/components/matrimonial/ProfileForm";
 import { SearchFilters, EMPTY_FILTERS, type Filters } from "@/components/matrimonial/SearchFilters";
 import { MatrimonialModerationPanel } from "@/components/matrimonial/MatrimonialModerationPanel";
 import { RishtaWorkflow } from "@/components/matrimonial/RishtaWorkflow";
@@ -157,6 +157,7 @@ export default function Matrimonial() {
   const queryClient = useQueryClient();
   const [showForm, setShowForm] = useState(false);
   const [editProfileOpen, setEditProfileOpen] = useState(false);
+  const [editStartStep, setEditStartStep] = useState(0);
   const [removingGalleryUrl, setRemovingGalleryUrl] = useState<string | null>(null);
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
   const [rishtaTarget, setRishtaTarget] = useState<MatrimonialProfile | null>(null);
@@ -168,19 +169,27 @@ export default function Matrimonial() {
       if (!member) return null;
       const email = normalizeProfileEmail(user?.email ?? member.email);
       const memberIds = new Set<string>([member.id]);
-      if (email && !email.includes(",")) {
-        const { data: sameEmail } = await supabase.from("members").select("id").ilike("email", email);
+      if (email) {
+        const { data: sameEmail, error: sameEmailError } = await supabase.from("members").select("id").ilike("email", email);
+        if (sameEmailError) throw sameEmailError;
         for (const row of sameEmail ?? []) memberIds.add(row.id);
       }
-      const ors = [...memberIds].flatMap((id) => [`member_id.eq.${id}`, `guardian_member_id.eq.${id}`]);
-      if (email && !email.includes(",")) ors.push(`contact_email.ilike.${email}`);
-      const { data, error } = await supabase
-        .from("matrimonial_profiles")
-        .select("*, member:members!matrimonial_profiles_member_id_fkey(id, user_id, email, global_id, first_name, last_name, gender, dob, birth_year, birth_month, photo_url, chapters(name))")
-        .or(ors.join(","))
-        .eq("is_deleted", false);
-      if (error) throw error;
-      const rows = (data ?? []) as MatrimonialProfile[];
+      const { memberOr, contactEmail } = ownMatrimonialProfileFilters([...memberIds], email);
+      const profileSelect = "*, member:members!matrimonial_profiles_member_id_fkey(id, user_id, email, global_id, first_name, last_name, gender, dob, birth_year, birth_month, photo_url, chapters(name))";
+      const byMember = memberOr
+        ? await supabase.from("matrimonial_profiles").select(profileSelect).or(memberOr).eq("is_deleted", false)
+        : { data: [], error: null };
+      const byEmail = contactEmail
+        ? await supabase.from("matrimonial_profiles").select(profileSelect).ilike("contact_email", contactEmail).eq("is_deleted", false)
+        : { data: [], error: null };
+      if (byMember.error) throw byMember.error;
+      if (byEmail.error) throw byEmail.error;
+      const seen = new Set<string>();
+      const rows = [...(byMember.data ?? []), ...(byEmail.data ?? [])].filter((row) => {
+        if (seen.has(row.id)) return false;
+        seen.add(row.id);
+        return true;
+      }) as MatrimonialProfile[];
       const owner = { memberId: member.id, email, userId: user?.id };
       return rows.find((row) => isOwnMatrimonialProfile({
         memberId: row.member_id,
@@ -555,28 +564,28 @@ export default function Matrimonial() {
 
           {/* Has profile — show tabs; no profile — show moderator panel or browse-only view */}
           {myProfile ? (
-            <Tabs defaultValue="matches" className="space-y-4">
-              <TabsList className={`w-full grid ${canManageMatrimonial ? "grid-cols-7" : "grid-cols-6"}`}>
-                <TabsTrigger value="matches" className="text-xs sm:text-sm">
+            <Tabs defaultValue="myprofile" className="space-y-4">
+              <TabsList className="flex h-auto w-full flex-wrap justify-start gap-1">
+                <TabsTrigger value="matches" className="min-h-11 text-xs sm:text-sm">
                   <Heart className="w-3.5 h-3.5 mr-1 hidden sm:inline" /> Matches
                 </TabsTrigger>
-                <TabsTrigger value="shortlisted" className="text-xs sm:text-sm">
+                <TabsTrigger value="shortlisted" className="min-h-11 text-xs sm:text-sm">
                   <Bookmark className="w-3.5 h-3.5 mr-1 hidden sm:inline" /> Saved ({shortlistedProfiles.length})
                 </TabsTrigger>
-                <TabsTrigger value="messages" className="text-xs sm:text-sm">
+                <TabsTrigger value="messages" className="min-h-11 text-xs sm:text-sm">
                   <Mail className="w-3.5 h-3.5 mr-1 hidden sm:inline" /> Messages
                 </TabsTrigger>
-                <TabsTrigger value="rishta" className="text-xs sm:text-sm">
+                <TabsTrigger value="rishta" className="min-h-11 text-xs sm:text-sm">
                   <Star className="w-3.5 h-3.5 mr-1 hidden sm:inline" /> Rishta
                 </TabsTrigger>
-                <TabsTrigger value="introductions" className="text-xs sm:text-sm">
+                <TabsTrigger value="introductions" className="min-h-11 text-xs sm:text-sm">
                   <MessageCircle className="w-3.5 h-3.5 mr-1 hidden sm:inline" /> Intros
                 </TabsTrigger>
-                <TabsTrigger value="myprofile" className="text-xs sm:text-sm">
+                <TabsTrigger value="myprofile" className="min-h-11 text-xs sm:text-sm">
                   <User className="w-3.5 h-3.5 mr-1 hidden sm:inline" /> My Profile
                 </TabsTrigger>
                 {canManageMatrimonial && (
-                  <TabsTrigger value="moderate" className="text-xs sm:text-sm">
+                  <TabsTrigger value="moderate" className="min-h-11 text-xs sm:text-sm">
                     <Shield className="w-3.5 h-3.5 mr-1 hidden sm:inline" /> Moderate
                   </TabsTrigger>
                 )}
@@ -763,22 +772,49 @@ export default function Matrimonial() {
                         </AlertDialogContent>
                       </AlertDialog>
                     )}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="min-h-11"
+                      onClick={() => {
+                        setEditStartStep(0);
+                        setEditProfileOpen(true);
+                      }}
+                    >
+                      <Pencil className="w-3.5 h-3.5 mr-1" /> Edit Profile
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="min-h-11"
+                      onClick={() => {
+                        setEditStartStep(PROFILE_FORM_PARTNER_STEP);
+                        setEditProfileOpen(true);
+                      }}
+                    >
+                      <UserCheck className="w-3.5 h-3.5 mr-1" /> Partner preferences
+                    </Button>
                     <Dialog open={editProfileOpen} onOpenChange={setEditProfileOpen}>
-                      <DialogTrigger asChild>
-                        <Button variant="outline" className="min-h-11"><Pencil className="w-3.5 h-3.5 mr-1" /> Edit Profile</Button>
-                      </DialogTrigger>
                       <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
                         <DialogHeader>
-                          <DialogTitle className="font-display">Edit Profile</DialogTitle>
-                          <DialogDescription>Update your matrimonial profile details</DialogDescription>
+                          <DialogTitle className="font-display">{editStartStep === PROFILE_FORM_PARTNER_STEP ? "Partner preferences" : "Edit Profile"}</DialogTitle>
+                          <DialogDescription>
+                            {editStartStep === PROFILE_FORM_PARTNER_STEP
+                              ? "Update who you are looking for. Save writes these preferences onto your profile."
+                              : "Update your matrimonial profile details"}
+                          </DialogDescription>
                         </DialogHeader>
-                        <ProfileForm
-                          initial={myProfile}
-                          memberId={myProfile.member_id}
-                          currentPhotoUrl={myProfile.member?.photo_url ?? member?.photo_url}
-                          initials={`${(myProfile.member ?? member)?.first_name?.[0] ?? ""}${(myProfile.member ?? member)?.last_name?.[0] ?? ""}`}
-                          onSuccess={() => setEditProfileOpen(false)}
-                        />
+                        {editProfileOpen && (
+                          <ProfileForm
+                            key={`${myProfile.id}-${editStartStep}`}
+                            initial={myProfile}
+                            initialStep={editStartStep}
+                            memberId={myProfile.member_id}
+                            currentPhotoUrl={myProfile.member?.photo_url ?? member?.photo_url}
+                            initials={`${(myProfile.member ?? member)?.first_name?.[0] ?? ""}${(myProfile.member ?? member)?.last_name?.[0] ?? ""}`}
+                            onSuccess={() => setEditProfileOpen(false)}
+                          />
+                        )}
                       </DialogContent>
                     </Dialog>
                     </div>
@@ -964,17 +1000,16 @@ export default function Matrimonial() {
                       <div>
                         <h4 className="font-display font-semibold mb-3 flex items-center gap-2"><UserCheck className="w-4 h-4 text-secondary" /> Partner Preferences</h4>
                         {(() => {
-                          const p = myProfile.preferences as Record<string, unknown>;
-                          if (!p || Object.keys(p).length === 0) return <p className="text-xs text-muted-foreground italic">No preferences set. Click Edit to add.</p>;
+                          const lines = partnerPreferenceLines(
+                            myProfile.preferences as Record<string, unknown> | null,
+                            myProfile.partner_preferences_summary,
+                          );
+                          if (lines.length === 0) return <p className="text-xs text-muted-foreground italic">No preferences set yet. Use Partner preferences to add them.</p>;
                           return (
                             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                              {p.min_age && p.max_age && <InfoChip icon={Calendar} label="Age Range" value={`${p.min_age} - ${p.max_age} years`} />}
-                              {p.min_height && p.max_height && <InfoChip icon={Ruler} label="Height Range" value={`${cmToFeetInches(Number(p.min_height))} - ${cmToFeetInches(Number(p.max_height))}`} />}
-                              {p.preferred_diet && <InfoChip icon={UtensilsCrossed} label="Diet" value={String(p.preferred_diet)} />}
-                              {p.preferred_marital_status && <InfoChip icon={Heart} label="Marital Status" value={String(p.preferred_marital_status)} />}
-                              {p.preferred_manglik && <InfoChip icon={Star} label="Manglik" value={String(p.preferred_manglik)} />}
-                              {p.preferred_education && <InfoChip icon={GraduationCap} label="Education" value={String(p.preferred_education)} />}
-                              {p.preferred_occupation && <InfoChip icon={Briefcase} label="Occupation" value={String(p.preferred_occupation)} />}
+                              {lines.map((line) => (
+                                <InfoChip key={line.label} icon={UserCheck} label={line.label} value={line.value} />
+                              ))}
                             </div>
                           );
                         })()}
@@ -1063,13 +1098,13 @@ export default function Matrimonial() {
               {canManageMatrimonial && <MatrimonialModerationPanel />}
               <Tabs defaultValue="browse" className="space-y-4">
                 <TabsList className="w-full grid grid-cols-3">
-                  <TabsTrigger value="browse" className="text-xs sm:text-sm">
+                  <TabsTrigger value="browse" className="min-h-11 text-xs sm:text-sm">
                     <Heart className="w-3.5 h-3.5 mr-1 hidden sm:inline" /> Browse Profiles
                   </TabsTrigger>
-                  <TabsTrigger value="shortlisted" className="text-xs sm:text-sm">
+                  <TabsTrigger value="shortlisted" className="min-h-11 text-xs sm:text-sm">
                     <Bookmark className="w-3.5 h-3.5 mr-1 hidden sm:inline" /> Saved ({shortlistedProfiles.length})
                   </TabsTrigger>
-                  <TabsTrigger value="messages" className="text-xs sm:text-sm">
+                  <TabsTrigger value="messages" className="min-h-11 text-xs sm:text-sm">
                     <Mail className="w-3.5 h-3.5 mr-1 hidden sm:inline" /> Messages
                   </TabsTrigger>
                 </TabsList>

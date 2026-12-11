@@ -26,18 +26,22 @@ import {
   cmToFeetInches
 } from "./constants";
 
+export const PROFILE_FORM_PARTNER_STEP = 4;
+
 export function ProfileForm({
   initial,
   memberId,
   currentPhotoUrl,
   initials,
   onSuccess,
+  initialStep = 0,
 }: {
   initial?: MatrimonialProfile | null;
   memberId: string;
   currentPhotoUrl?: string | null;
   initials?: string;
   onSuccess: () => void;
+  initialStep?: number;
 }) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -138,7 +142,7 @@ export function ProfileForm({
     String(prefs.other_aspects ?? initial?.partner_preferences_summary ?? ""),
   );
 
-  const [step, setStep] = useState(0);
+  const [step, setStep] = useState(initialStep);
   const [saving, setSaving] = useState(false);
 
   const toggleCitizenship = (countryLabel: string) => {

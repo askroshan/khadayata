@@ -225,6 +225,12 @@ user correction, or operational gotcha must append an entry here (see
 - **Regression tests**: `src/test/masquerade.test.ts` (100% on `src/lib/masquerade.ts`), `src/test/masquerade-policy.test.ts` (100% on `supabase/functions/masquerade/policy.ts`), `src/test/masquerade-ui.test.tsx`, `src/test/masquerade-layout.test.tsx`, `src/test/edge-functions-contracts.test.ts`, `src/test/rls-invariants.test.ts`, `e2e/masquerade.spec.ts`.
 - **Follow-up (same day)**: `onAuthStateChange` can emit a session object with no `user` (`PASSWORD_RECOVERY` tests pass `{}`). Read `next?.user?.id`, not `next?.user.id`. supabase-js puts a non-2xx function body on `FunctionsHttpError.context` (a `Response`), so the dialog must parse that JSON or it only shows "Edge Function returned a non-2xx status code". Local edge runtime registers functions from `SUPABASE_INTERNAL_FUNCTIONS_CONFIG` baked into the container; adding a folder and `config.toml` entry does not serve it until that container is recreated. E2E must look up `members.user_id` by the fixture email. `scripts/seed-e2e-role-users.mjs` does not reuse the cafe UUIDs in the SQL seed. The live operator also signs in as `roshan@cogdina.com`. That account is a real member and needs its own Global Admin `role_assignments` row. The seeded `roshan@khadayataonline.com` role does not cover it. An imported matrimonial profile is already that person's profile: they can update and delete it with no vouch. A vouch is required only when creating a profile that does not exist yet. Do not show the L1 wall while the own-profile query is still loading or has failed.
 
+### 2026-12-10 — Matrimonial manage hid Edit, preferences, and Delete
+- **Symptom**: `/matrimonial/manage` stayed on the browse view. Edit Profile, Partner preferences, and Delete my matrimonial profile never appeared for an account that already had an imported profile.
+- **Root cause**: The own-profile lookup put `contact_email.ilike.user@example.com` inside a PostgREST `or` filter. `or` splits unquoted values on `.`, so every real email made the request fail. The page then treated the member as having no profile.
+- **Guardrail**: Keep member and guardian ids in the `or` filter. Match `contact_email` with a separate `.ilike()` call (`ownMatrimonialProfileFilters`). Open `/matrimonial/manage` on My Profile, with Edit Profile, Partner preferences, and archive-then-delete visible there. Do not relink an imported profile onto a different member row.
+- **Regression test**: `src/test/matrimonial-profile-archive.test.ts`.
+
 
 
 
