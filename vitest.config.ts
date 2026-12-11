@@ -48,6 +48,12 @@ export default defineConfig({
           functions: 100,
           branches: 100,
         },
+        "src/lib/matrimonial-form-draft.ts": {
+          statements: 100,
+          lines: 100,
+          functions: 100,
+          branches: 100,
+        },
         "src/lib/masquerade.ts": {
           statements: 100,
           lines: 100,

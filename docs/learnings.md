@@ -231,6 +231,12 @@ user correction, or operational gotcha must append an entry here (see
 - **Guardrail**: Keep member and guardian ids in the `or` filter. Match `contact_email` with a separate `.ilike()` call (`ownMatrimonialProfileFilters`). Open `/matrimonial/manage` on My Profile, with Edit Profile, Partner preferences, and archive-then-delete visible there. Do not relink an imported profile onto a different member row.
 - **Regression test**: `src/test/matrimonial-profile-archive.test.ts` at 100% on `src/lib/matrimonial-profile-archive.ts`, enforced in CI. `src/test/matrimonial-profile-form-prefs.test.tsx` opens the partner-preferences step and saves it.
 
+### 2026-12-10 — Matrimonial edit form left saved values blank
+- **Symptom**: Edit Profile opened with empty selects and missing imported columns, so a sheet profile looked unsaved.
+- **Root cause**: Selects only listed the built-in options, so a stored value such as `Masters`, `Veg`, or `Normal` had no matching item and the control rendered blank. Columns such as WhatsApp, languages, health, and partner age text were not fields on the form. Partner number fields also substituted 21/35/150/185 when the saved profile used a written age range.
+- **Guardrail**: `matrimonialFormDraft` fills every editable field from the saved row, including values outside the option lists, and leaves a blank blank. Create defaults apply only when there is no profile. Saving an unchanged citizenship or location list keeps the original array.
+- **Regression test**: `src/test/matrimonial-form-draft.test.ts` at 100% on `src/lib/matrimonial-form-draft.ts`. `src/test/matrimonial-profile-form-prefs.test.tsx` asserts every field on all five steps.
+
 
 
 

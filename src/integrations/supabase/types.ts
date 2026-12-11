@@ -2308,6 +2308,21 @@ export type Database = {
           kuldevi: string | null
           country: string | null
           suspended: boolean
+          external_profile_id: string | null
+          birth_country: string | null
+          first_language: string | null
+          languages_spoken: string[]
+          smoking_habits: string | null
+          drinking_habits: string | null
+          health_disclosure: string | null
+          brothers_count: number | null
+          sisters_count: number | null
+          employment_type: string | null
+          whatsapp_number: string | null
+          contact_email: string | null
+          is_khadayata_vaishnav: boolean
+          video_url: string | null
+          partner_preferences_summary: string | null
         }
         Insert: {
           id?: string
@@ -2359,6 +2374,21 @@ export type Database = {
           kuldevi?: string | null
           country?: string | null
           suspended?: boolean
+          external_profile_id?: string | null
+          birth_country?: string | null
+          first_language?: string | null
+          languages_spoken?: string[]
+          smoking_habits?: string | null
+          drinking_habits?: string | null
+          health_disclosure?: string | null
+          brothers_count?: number | null
+          sisters_count?: number | null
+          employment_type?: string | null
+          whatsapp_number?: string | null
+          contact_email?: string | null
+          is_khadayata_vaishnav?: boolean
+          video_url?: string | null
+          partner_preferences_summary?: string | null
         }
         Update: {
           id?: string | null
@@ -2410,6 +2440,21 @@ export type Database = {
           kuldevi?: string | null
           country?: string | null
           suspended?: boolean | null
+          external_profile_id?: string | null
+          birth_country?: string | null
+          first_language?: string | null
+          languages_spoken?: string[] | null
+          smoking_habits?: string | null
+          drinking_habits?: string | null
+          health_disclosure?: string | null
+          brothers_count?: number | null
+          sisters_count?: number | null
+          employment_type?: string | null
+          whatsapp_number?: string | null
+          contact_email?: string | null
+          is_khadayata_vaishnav?: boolean | null
+          video_url?: string | null
+          partner_preferences_summary?: string | null
         }
         Relationships: [
           {
