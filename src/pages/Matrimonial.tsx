@@ -34,7 +34,7 @@ import { resolveMemberPhotoUrl, collectMatrimonialGalleryPhotos } from "@/lib/me
 import { syncMemberPhotoEverywhere, removeMemberMatrimonialGalleryPhoto } from "@/lib/member-photo-sync";
 import { formatCitizenships } from "@/lib/citizenship";
 import { safeErrorMessage } from "@/lib/error-utils";
-import { isProfileTiedToAccount, normalizeProfileEmail } from "@/lib/matrimonial-profile-archive";
+import { isOwnMatrimonialProfile, isProfileTiedToAccount, matrimonialManageMode, normalizeProfileEmail } from "@/lib/matrimonial-profile-archive";
 import { InfoChip } from "@/components/matrimonial/InfoChip";
 import { ProfileDetailDialog } from "@/components/matrimonial/ProfileDetailDialog";
 import { ProfileForm } from "@/components/matrimonial/ProfileForm";
@@ -162,27 +162,39 @@ export default function Matrimonial() {
   const [rishtaTarget, setRishtaTarget] = useState<MatrimonialProfile | null>(null);
   const [rishtaForm, setRishtaForm] = useState({ family_contact_name: "", family_contact_phone: "", message: "" });
 
-  const { data: myProfile } = useQuery({
+  const { data: myProfile, isFetched: ownProfileFetched, isError: ownProfileError } = useQuery({
     queryKey: ["my-matrimonial", member?.id, user?.email],
     queryFn: async () => {
       if (!member) return null;
-      const email = normalizeProfileEmail(user?.email);
-      const ors = [`member_id.eq.${member.id}`, `guardian_member_id.eq.${member.id}`];
+      const email = normalizeProfileEmail(user?.email ?? member.email);
+      const memberIds = new Set<string>([member.id]);
+      if (email && !email.includes(",")) {
+        const { data: sameEmail } = await supabase.from("members").select("id").ilike("email", email);
+        for (const row of sameEmail ?? []) memberIds.add(row.id);
+      }
+      const ors = [...memberIds].flatMap((id) => [`member_id.eq.${id}`, `guardian_member_id.eq.${id}`]);
       if (email && !email.includes(",")) ors.push(`contact_email.ilike.${email}`);
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from("matrimonial_profiles")
-        .select("*, member:members!matrimonial_profiles_member_id_fkey(id, global_id, first_name, last_name, gender, dob, birth_year, birth_month, photo_url, chapters(name))")
+        .select("*, member:members!matrimonial_profiles_member_id_fkey(id, user_id, email, global_id, first_name, last_name, gender, dob, birth_year, birth_month, photo_url, chapters(name))")
         .or(ors.join(","))
         .eq("is_deleted", false);
+      if (error) throw error;
       const rows = (data ?? []) as MatrimonialProfile[];
-      const session = { email: user?.email, userId: user?.id };
-      return rows.find((r) => r.member_id === member.id)
-        ?? rows.find((r) => isProfileTiedToAccount({ contactEmail: r.contact_email, memberEmail: null, memberUserId: null }, session))
-        ?? rows[0]
-        ?? null;
+      const owner = { memberId: member.id, email, userId: user?.id };
+      return rows.find((row) => isOwnMatrimonialProfile({
+        memberId: row.member_id,
+        guardianMemberId: row.guardian_member_id,
+        contactEmail: row.contact_email,
+        memberEmail: row.member?.email,
+        memberUserId: row.member?.user_id,
+      }, owner)) ?? null;
     },
     enabled: !!member,
   });
+  const manageMode = ownProfileFetched && !ownProfileError
+    ? matrimonialManageMode(!!myProfile, member?.verification_level)
+    : null;
 
   const { data: profiles } = useQuery({
     queryKey: ["matrimonial-profiles"],
@@ -475,8 +487,13 @@ export default function Matrimonial() {
         </div>
 
         <div className="px-3 sm:px-6 pb-4 sm:pb-6 space-y-4 sm:space-y-6">
-            {/* Profile creation form (when requested, requires L1) */}
-          {!myProfile && showForm && (member?.verification_level ?? 0) >= 1 && (
+          {ownProfileError && (
+            <p role="alert" className="text-sm text-destructive">
+              We could not load your matrimonial profile. Refresh the page and try again.
+            </p>
+          )}
+            {/* New profiles require a vouch. An existing imported profile does not. */}
+          {manageMode === "create" && showForm && (
             <Card className="shadow-elevated">
               <CardHeader>
                 <CardTitle className="font-display flex items-center gap-2">
@@ -496,8 +513,7 @@ export default function Matrimonial() {
           )}
 
           {/* No profile CTA banner (shown above browse, not instead of it) */}
-          {!myProfile && !showForm && !canManageMatrimonial && (
-            (member?.verification_level ?? 0) >= 1 ? (
+          {manageMode === "create" && !showForm && !canManageMatrimonial && (
               <Card className="shadow-elevated border-secondary/20 overflow-hidden">
                 <div className="gradient-jewel px-6 py-5 sm:py-6 flex flex-col sm:flex-row items-center justify-between gap-4">
                   <div className="text-center sm:text-left">
@@ -513,7 +529,8 @@ export default function Matrimonial() {
                   </Button>
                 </div>
               </Card>
-            ) : (
+          )}
+          {manageMode === "vouch" && !canManageMatrimonial && (
               <Card className="shadow-card border-amber-200/60 bg-amber-50/40 dark:bg-amber-900/10 dark:border-amber-700/30">
                 <CardContent className="p-5 flex flex-col sm:flex-row items-center justify-between gap-4">
                   <div className="flex items-center gap-3">
@@ -534,7 +551,6 @@ export default function Matrimonial() {
                   </Link>
                 </CardContent>
               </Card>
-            )
           )}
 
           {/* Has profile — show tabs; no profile — show moderator panel or browse-only view */}
@@ -716,8 +732,8 @@ export default function Matrimonial() {
                     {isProfileTiedToAccount(
                       {
                         contactEmail: myProfile.contact_email,
-                        memberEmail: myProfile.member_id === member?.id ? ((member as { email?: string | null } | null)?.email ?? null) : null,
-                        memberUserId: myProfile.member_id === member?.id ? (member?.user_id ?? null) : null,
+                        memberEmail: myProfile.member?.email ?? (myProfile.member_id === member?.id ? (member?.email ?? null) : null),
+                        memberUserId: myProfile.member?.user_id ?? (myProfile.member_id === member?.id ? (member?.user_id ?? null) : null),
                       },
                       { email: user?.email, userId: user?.id },
                     ) && (

@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   archiveThenDeletePlan,
+  isOwnMatrimonialProfile,
   isProfileTiedToAccount,
+  matrimonialManageMode,
   normalizeProfileEmail,
 } from "@/lib/matrimonial-profile-archive";
 
@@ -58,6 +60,42 @@ describe("matrimonial profile archive ownership", () => {
       isProfileTiedToAccount(
         { memberUserId: "child", memberEmail: "child@example.com", contactEmail: "child@example.com" },
         { userId: "guardian", email: "" },
+      ),
+    ).toBe(false);
+  });
+
+  it("lets an imported profile be managed without a vouch, and requires a vouch only to create", () => {
+    expect(matrimonialManageMode(true, 0)).toBe("existing");
+    expect(matrimonialManageMode(true, null)).toBe("existing");
+    expect(matrimonialManageMode(true, undefined)).toBe("existing");
+    expect(matrimonialManageMode(true, 1)).toBe("existing");
+    expect(matrimonialManageMode(false, 0)).toBe("vouch");
+    expect(matrimonialManageMode(false, null)).toBe("vouch");
+    expect(matrimonialManageMode(false, undefined)).toBe("vouch");
+    expect(matrimonialManageMode(false, 1)).toBe("create");
+    expect(matrimonialManageMode(false, 3)).toBe("create");
+  });
+
+  it("treats a sheet import as the owner's profile by member, guardian, or email", () => {
+    const owner = { memberId: "member-1", email: "owner@example.com", userId: "user-1" };
+    expect(isOwnMatrimonialProfile({ memberId: "member-1" }, owner)).toBe(true);
+    expect(isOwnMatrimonialProfile({ memberId: "child", guardianMemberId: "member-1" }, owner)).toBe(true);
+    expect(
+      isOwnMatrimonialProfile(
+        { memberId: "import-stub", contactEmail: "Owner@Example.com" },
+        owner,
+      ),
+    ).toBe(true);
+    expect(
+      isOwnMatrimonialProfile(
+        { memberId: "import-stub", memberEmail: "owner@example.com", memberUserId: "user-1" },
+        owner,
+      ),
+    ).toBe(true);
+    expect(
+      isOwnMatrimonialProfile(
+        { memberId: "someone", guardianMemberId: "other-parent", contactEmail: "other@example.com", memberUserId: "other" },
+        owner,
       ),
     ).toBe(false);
   });
