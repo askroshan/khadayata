@@ -74,6 +74,83 @@ export function isOwnMatrimonialProfile(
   );
 }
 
+export interface OwnMatrimonialRow {
+  id: string;
+  member_id: string;
+  guardian_member_id?: string | null;
+  contact_email?: string | null;
+  member?: { email?: string | null; user_id?: string | null } | null;
+}
+
+/** First owned row from the member-id query and the contact-email query, without counting a row twice. */
+export function pickOwnMatrimonialProfile<T extends OwnMatrimonialRow>(
+  memberRows: readonly T[] | null | undefined,
+  emailRows: readonly T[] | null | undefined,
+  owner: { memberId: string; email?: string | null; userId?: string | null },
+): T | null {
+  const seen = new Set<string>();
+  for (const row of [...(memberRows ?? []), ...(emailRows ?? [])]) {
+    if (seen.has(row.id)) continue;
+    seen.add(row.id);
+    if (isOwnMatrimonialProfile({
+      memberId: row.member_id,
+      guardianMemberId: row.guardian_member_id,
+      contactEmail: row.contact_email,
+      memberEmail: row.member?.email,
+      memberUserId: row.member?.user_id,
+    }, owner)) {
+      return row;
+    }
+  }
+  return null;
+}
+
+export interface SessionMemberTie {
+  id?: string | null;
+  email?: string | null;
+  user_id?: string | null;
+}
+
+/** Delete is offered only when this tie matches the signed-in account. */
+export function profileTieFromRow(
+  profile: {
+    member_id: string;
+    contact_email?: string | null;
+    member?: { email?: string | null; user_id?: string | null } | null;
+  },
+  sessionMember: SessionMemberTie | null | undefined,
+): ProfileTieInput {
+  const sameMember = profile.member_id === sessionMember?.id;
+  return {
+    contactEmail: profile.contact_email,
+    memberEmail: profile.member?.email ?? (sameMember ? (sessionMember?.email ?? null) : null),
+    memberUserId: profile.member?.user_id ?? (sameMember ? (sessionMember?.user_id ?? null) : null),
+  };
+}
+
+export interface MatrimonialManageActions {
+  showEditor: boolean;
+  showPartnerPreferences: boolean;
+  showDelete: boolean;
+  showCreate: boolean;
+  showVouch: boolean;
+}
+
+/** Existing profiles can be edited, including partner preferences. Delete requires an account tie. */
+export function matrimonialManageActions(
+  mode: MatrimonialManageMode | null,
+  tiedToAccount: boolean,
+): MatrimonialManageActions {
+  const existing = mode === "existing";
+  return {
+    showEditor: existing,
+    showPartnerPreferences: existing,
+    showDelete: existing && tiedToAccount,
+    showCreate: mode === "create",
+    showVouch: mode === "vouch",
+  };
+}
+
 /**
  * Member and guardian ids stay in one PostgREST `or` filter.
  * The account email is returned separately because `or` splits unquoted values on `.`,

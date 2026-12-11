@@ -34,7 +34,7 @@ import { resolveMemberPhotoUrl, collectMatrimonialGalleryPhotos } from "@/lib/me
 import { syncMemberPhotoEverywhere, removeMemberMatrimonialGalleryPhoto } from "@/lib/member-photo-sync";
 import { formatCitizenships } from "@/lib/citizenship";
 import { safeErrorMessage } from "@/lib/error-utils";
-import { isOwnMatrimonialProfile, isProfileTiedToAccount, matrimonialManageMode, normalizeProfileEmail, ownMatrimonialProfileFilters, partnerPreferenceLines } from "@/lib/matrimonial-profile-archive";
+import { isProfileTiedToAccount, matrimonialManageActions, matrimonialManageMode, normalizeProfileEmail, ownMatrimonialProfileFilters, partnerPreferenceLines, pickOwnMatrimonialProfile, profileTieFromRow } from "@/lib/matrimonial-profile-archive";
 import { InfoChip } from "@/components/matrimonial/InfoChip";
 import { ProfileDetailDialog } from "@/components/matrimonial/ProfileDetailDialog";
 import { PROFILE_FORM_PARTNER_STEP, ProfileForm } from "@/components/matrimonial/ProfileForm";
@@ -184,26 +184,24 @@ export default function Matrimonial() {
         : { data: [], error: null };
       if (byMember.error) throw byMember.error;
       if (byEmail.error) throw byEmail.error;
-      const seen = new Set<string>();
-      const rows = [...(byMember.data ?? []), ...(byEmail.data ?? [])].filter((row) => {
-        if (seen.has(row.id)) return false;
-        seen.add(row.id);
-        return true;
-      }) as MatrimonialProfile[];
-      const owner = { memberId: member.id, email, userId: user?.id };
-      return rows.find((row) => isOwnMatrimonialProfile({
-        memberId: row.member_id,
-        guardianMemberId: row.guardian_member_id,
-        contactEmail: row.contact_email,
-        memberEmail: row.member?.email,
-        memberUserId: row.member?.user_id,
-      }, owner)) ?? null;
+      return pickOwnMatrimonialProfile(byMember.data, byEmail.data, {
+        memberId: member.id,
+        email,
+        userId: user?.id,
+      }) as MatrimonialProfile | null;
     },
     enabled: !!member,
   });
   const manageMode = ownProfileFetched && !ownProfileError
     ? matrimonialManageMode(!!myProfile, member?.verification_level)
     : null;
+  const ownProfileTie = myProfile
+    ? profileTieFromRow(myProfile, member)
+    : null;
+  const manageActions = matrimonialManageActions(
+    manageMode,
+    ownProfileTie ? isProfileTiedToAccount(ownProfileTie, { email: user?.email, userId: user?.id }) : false,
+  );
 
   const { data: profiles } = useQuery({
     queryKey: ["matrimonial-profiles"],
@@ -502,7 +500,7 @@ export default function Matrimonial() {
             </p>
           )}
             {/* New profiles require a vouch. An existing imported profile does not. */}
-          {manageMode === "create" && showForm && (
+          {manageActions.showCreate && showForm && (
             <Card className="shadow-elevated">
               <CardHeader>
                 <CardTitle className="font-display flex items-center gap-2">
@@ -522,7 +520,7 @@ export default function Matrimonial() {
           )}
 
           {/* No profile CTA banner (shown above browse, not instead of it) */}
-          {manageMode === "create" && !showForm && !canManageMatrimonial && (
+          {manageActions.showCreate && !showForm && !canManageMatrimonial && (
               <Card className="shadow-elevated border-secondary/20 overflow-hidden">
                 <div className="gradient-jewel px-6 py-5 sm:py-6 flex flex-col sm:flex-row items-center justify-between gap-4">
                   <div className="text-center sm:text-left">
@@ -539,7 +537,7 @@ export default function Matrimonial() {
                 </div>
               </Card>
           )}
-          {manageMode === "vouch" && !canManageMatrimonial && (
+          {manageActions.showVouch && !canManageMatrimonial && (
               <Card className="shadow-card border-amber-200/60 bg-amber-50/40 dark:bg-amber-900/10 dark:border-amber-700/30">
                 <CardContent className="p-5 flex flex-col sm:flex-row items-center justify-between gap-4">
                   <div className="flex items-center gap-3">
@@ -738,14 +736,7 @@ export default function Matrimonial() {
                       <CardDescription>Your profile as seen by potential matches</CardDescription>
                     </div>
                     <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                    {isProfileTiedToAccount(
-                      {
-                        contactEmail: myProfile.contact_email,
-                        memberEmail: myProfile.member?.email ?? (myProfile.member_id === member?.id ? (member?.email ?? null) : null),
-                        memberUserId: myProfile.member?.user_id ?? (myProfile.member_id === member?.id ? (member?.user_id ?? null) : null),
-                      },
-                      { email: user?.email, userId: user?.id },
-                    ) && (
+                    {manageActions.showDelete && (
                       <AlertDialog>
                         <AlertDialogTrigger asChild>
                           <Button type="button" variant="outline" className="min-h-11 text-destructive border-destructive/40 hover:text-destructive">
@@ -772,6 +763,7 @@ export default function Matrimonial() {
                         </AlertDialogContent>
                       </AlertDialog>
                     )}
+                    {manageActions.showEditor && (
                     <Button
                       type="button"
                       variant="outline"
@@ -783,6 +775,8 @@ export default function Matrimonial() {
                     >
                       <Pencil className="w-3.5 h-3.5 mr-1" /> Edit Profile
                     </Button>
+                    )}
+                    {manageActions.showPartnerPreferences && (
                     <Button
                       type="button"
                       variant="outline"
@@ -794,6 +788,7 @@ export default function Matrimonial() {
                     >
                       <UserCheck className="w-3.5 h-3.5 mr-1" /> Partner preferences
                     </Button>
+                    )}
                     <Dialog open={editProfileOpen} onOpenChange={setEditProfileOpen}>
                       <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
                         <DialogHeader>

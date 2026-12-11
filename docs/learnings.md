@@ -229,7 +229,7 @@ user correction, or operational gotcha must append an entry here (see
 - **Symptom**: `/matrimonial/manage` stayed on the browse view. Edit Profile, Partner preferences, and Delete my matrimonial profile never appeared for an account that already had an imported profile.
 - **Root cause**: The own-profile lookup put `contact_email.ilike.user@example.com` inside a PostgREST `or` filter. `or` splits unquoted values on `.`, so every real email made the request fail. The page then treated the member as having no profile.
 - **Guardrail**: Keep member and guardian ids in the `or` filter. Match `contact_email` with a separate `.ilike()` call (`ownMatrimonialProfileFilters`). Open `/matrimonial/manage` on My Profile, with Edit Profile, Partner preferences, and archive-then-delete visible there. Do not relink an imported profile onto a different member row.
-- **Regression test**: `src/test/matrimonial-profile-archive.test.ts`.
+- **Regression test**: `src/test/matrimonial-profile-archive.test.ts` at 100% on `src/lib/matrimonial-profile-archive.ts`, enforced in CI. `src/test/matrimonial-profile-form-prefs.test.tsx` opens the partner-preferences step and saves it.
 
 
 
