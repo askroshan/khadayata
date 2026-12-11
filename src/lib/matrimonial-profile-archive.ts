@@ -35,6 +35,45 @@ export function isProfileTiedToAccount(
   return false;
 }
 
+export type MatrimonialManageMode = "existing" | "create" | "vouch";
+
+/**
+ * An imported or previously saved profile can be updated and deleted with no vouch.
+ * A vouch (verification level 1 or higher) is required only to create a new profile.
+ */
+export function matrimonialManageMode(
+  hasExistingProfile: boolean,
+  verificationLevel: number | null | undefined,
+): MatrimonialManageMode {
+  if (hasExistingProfile) return "existing";
+  if ((verificationLevel ?? 0) >= 1) return "create";
+  return "vouch";
+}
+
+export interface OwnProfileCandidate {
+  memberId: string;
+  guardianMemberId?: string | null;
+  contactEmail?: string | null;
+  memberEmail?: string | null;
+  memberUserId?: string | null;
+}
+
+export function isOwnMatrimonialProfile(
+  profile: OwnProfileCandidate,
+  owner: { memberId: string; email?: string | null; userId?: string | null },
+): boolean {
+  if (profile.memberId === owner.memberId) return true;
+  if (profile.guardianMemberId && profile.guardianMemberId === owner.memberId) return true;
+  return isProfileTiedToAccount(
+    {
+      contactEmail: profile.contactEmail,
+      memberEmail: profile.memberEmail,
+      memberUserId: profile.memberUserId,
+    },
+    { email: owner.email, userId: owner.userId },
+  );
+}
+
 /** Live removal is always archive first, then delete. */
 export function archiveThenDeletePlan(profileId: string): ["archive", "delete"] {
   if (!profileId.trim()) {

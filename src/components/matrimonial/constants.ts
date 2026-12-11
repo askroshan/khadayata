@@ -85,6 +85,8 @@ export type MatrimonialProfile = {
   updated_at?: string | null;
   member?: {
     id: string;
+    user_id?: string | null;
+    email?: string | null;
     global_id?: string | null;
     first_name: string;
     last_name: string;
