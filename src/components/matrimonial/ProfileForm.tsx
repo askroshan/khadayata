@@ -25,6 +25,7 @@ import {
   DRIVING_OPTIONS, EDUCATION_LEVELS, VISA_TYPES, CURRENCIES, PARENTS_MARITAL_STATUS,
   cmToFeetInches
 } from "./constants";
+import { choicesIncludingSelected, matrimonialFormDraft, optionsIncludingCurrent, preserveStructuredValue } from "@/lib/matrimonial-form-draft";
 
 export const PROFILE_FORM_PARTNER_STEP = 4;
 
@@ -47,6 +48,7 @@ export function ProfileForm({
   const queryClient = useQueryClient();
   const isEdit = !!initial;
   const prefs = (initial?.preferences ?? {}) as Record<string, unknown>;
+  const draft = matrimonialFormDraft(initial);
   const [photoUrl, setPhotoUrl] = useState<string | null>(() =>
     resolveMemberPhotoUrl(currentPhotoUrl ?? initial?.member?.photo_url, initial?.photos),
   );
@@ -72,75 +74,73 @@ export function ProfileForm({
     setPhotoUrl(url);
   };
 
-  // Personal
-  const [about, setAbout] = useState(initial?.about ?? "");
-  const [heightCm, setHeightCm] = useState(String(initial?.height_cm ?? ""));
-  const [weightKg, setWeightKg] = useState(String(initial?.weight_kg ?? ""));
-  const [complexion, setComplexion] = useState(initial?.complexion ?? "");
-  const [bloodGroup, setBloodGroup] = useState(initial?.blood_group ?? "");
-  const [diet, setDiet] = useState(initial?.diet ?? "Vegetarian");
-  const [maritalStatus, setMaritalStatus] = useState(initial?.marital_status ?? "Never Married");
-  const [glasses, setGlasses] = useState(initial?.glasses ?? "");
-  const [driving, setDriving] = useState(initial?.driving ?? "");
-  const [hobbies, setHobbies] = useState<string[]>(initial?.hobbies ?? []);
-  const [contactNumber, setContactNumber] = useState(initial?.contact_number ?? "");
-
-  // Location & Visa
-  const [currentCity, setCurrentCity] = useState(initial?.current_city ?? "");
-  const [currentState, setCurrentState] = useState(initial?.current_state ?? "");
-  const [citizenships, setCitizenships] = useState<string[]>(() => parseCitizenships(initial?.citizenship));
+  const [about, setAbout] = useState(draft.about);
+  const [heightCm, setHeightCm] = useState(draft.heightCm);
+  const [weightKg, setWeightKg] = useState(draft.weightKg);
+  const [complexion, setComplexion] = useState(draft.complexion);
+  const [bloodGroup, setBloodGroup] = useState(draft.bloodGroup);
+  const [diet, setDiet] = useState(draft.diet);
+  const [maritalStatus, setMaritalStatus] = useState(draft.maritalStatus);
+  const [glasses, setGlasses] = useState(draft.glasses);
+  const [driving, setDriving] = useState(draft.driving);
+  const [hobbies, setHobbies] = useState<string[]>(draft.hobbies);
+  const [contactNumber, setContactNumber] = useState(draft.contactNumber);
+  const [whatsappNumber, setWhatsappNumber] = useState(draft.whatsappNumber);
+  const [contactEmail, setContactEmail] = useState(draft.contactEmail);
+  const [currentCity, setCurrentCity] = useState(draft.currentCity);
+  const [currentState, setCurrentState] = useState(draft.currentState);
+  const [citizenships, setCitizenships] = useState<string[]>(draft.citizenships);
   const [customCitizenship, setCustomCitizenship] = useState("");
-  const [country, setCountry] = useState(initial?.country ?? "");
-  const [visaType, setVisaType] = useState(initial?.visa_type ?? "");
-
-  // Education & Career
-  const [educationLevel, setEducationLevel] = useState(initial?.education_level ?? "");
-  const [educationField, setEducationField] = useState(initial?.education_field ?? "");
-  const [positionTitle, setPositionTitle] = useState(initial?.position_title ?? "");
-  const [businessName, setBusinessName] = useState(initial?.business_name ?? "");
-  const [income, setIncome] = useState(String(initial?.income ?? ""));
-  const [incomeCurrency, setIncomeCurrency] = useState(initial?.income_currency ?? "INR");
-  const [linkedinUrl, setLinkedinUrl] = useState(initial?.linkedin_url ?? "");
-
-  // Kundali
-  const [manglik, setManglik] = useState(initial?.manglik ?? "");
-  const [gotra, setGotra] = useState(initial?.gotra ?? "");
-  const [nakshatra, setNakshatra] = useState(initial?.nakshatra ?? "");
-  const [rashi, setRashi] = useState(initial?.rashi ?? "");
-  const [nativePlace, setNativePlace] = useState(initial?.native_place ?? "");
-  const [ekda, setEkda] = useState(initial?.ekda ?? "");
-  const [kuldevi, setKuldevi] = useState(initial?.kuldevi ?? "");
-
-  // Family
-  const [familyType, setFamilyType] = useState(initial?.family_type ?? "");
-  const [familyStatus, setFamilyStatus] = useState(initial?.family_status ?? "");
-  const [fatherName, setFatherName] = useState(initial?.father_name ?? "");
-  const [fatherOccupation, setFatherOccupation] = useState(initial?.father_occupation ?? "");
-  const [motherName, setMotherName] = useState(initial?.mother_name ?? "");
-  const [motherOccupation, setMotherOccupation] = useState(initial?.mother_occupation ?? "");
-  const [parentsMaritalStatus, setParentsMaritalStatus] = useState(initial?.parents_marital_status ?? "Married");
-  const [siblings, setSiblings] = useState(initial?.siblings ?? "");
-  const [parentContact, setParentContact] = useState(initial?.parent_contact ?? "");
-
-  // Partner prefs
-  const [minAge, setMinAge] = useState(String(prefs.min_age ?? prefs.age_min ?? "21"));
-  const [maxAge, setMaxAge] = useState(String(prefs.max_age ?? prefs.age_max ?? "35"));
-  const [minHeight, setMinHeight] = useState(String(prefs.min_height ?? "150"));
-  const [maxHeight, setMaxHeight] = useState(String(prefs.max_height ?? "185"));
-  const [prefDiet, setPrefDiet] = useState(String(prefs.preferred_diet ?? ""));
-  const [prefMarital, setPrefMarital] = useState(String(prefs.preferred_marital_status ?? ""));
-  const [prefManglik, setPrefManglik] = useState(String(prefs.preferred_manglik ?? ""));
-  const [prefEducation, setPrefEducation] = useState(
-    String(
-      prefs.preferred_education ??
-        (Array.isArray(prefs.education) ? prefs.education[0] : prefs.education) ??
-        "",
-    ),
-  );
-  const [prefOccupation, setPrefOccupation] = useState(String(prefs.preferred_occupation ?? ""));
-  const [partnerOtherAspects, setPartnerOtherAspects] = useState(
-    String(prefs.other_aspects ?? initial?.partner_preferences_summary ?? ""),
-  );
+  const [country, setCountry] = useState(draft.country);
+  const [birthCountry, setBirthCountry] = useState(draft.birthCountry);
+  const [visaType, setVisaType] = useState(draft.visaType);
+  const [firstLanguage, setFirstLanguage] = useState(draft.firstLanguage);
+  const [languagesSpoken, setLanguagesSpoken] = useState(draft.languagesSpoken);
+  const [smokingHabits, setSmokingHabits] = useState(draft.smokingHabits);
+  const [drinkingHabits, setDrinkingHabits] = useState(draft.drinkingHabits);
+  const [healthDisclosure, setHealthDisclosure] = useState(draft.healthDisclosure);
+  const [videoUrl, setVideoUrl] = useState(draft.videoUrl);
+  const [khadayataVaishnav, setKhadayataVaishnav] = useState(draft.khadayataVaishnav);
+  const [educationLevel, setEducationLevel] = useState(draft.educationLevel);
+  const [educationField, setEducationField] = useState(draft.educationField);
+  const [positionTitle, setPositionTitle] = useState(draft.positionTitle);
+  const [businessName, setBusinessName] = useState(draft.businessName);
+  const [employmentType, setEmploymentType] = useState(draft.employmentType);
+  const [income, setIncome] = useState(draft.income);
+  const [incomeCurrency, setIncomeCurrency] = useState(draft.incomeCurrency);
+  const [linkedinUrl, setLinkedinUrl] = useState(draft.linkedinUrl);
+  const [manglik, setManglik] = useState(draft.manglik);
+  const [gotra, setGotra] = useState(draft.gotra);
+  const [nakshatra, setNakshatra] = useState(draft.nakshatra);
+  const [rashi, setRashi] = useState(draft.rashi);
+  const [nativePlace, setNativePlace] = useState(draft.nativePlace);
+  const [ekda, setEkda] = useState(draft.ekda);
+  const [kuldevi, setKuldevi] = useState(draft.kuldevi);
+  const [familyType, setFamilyType] = useState(draft.familyType);
+  const [familyStatus, setFamilyStatus] = useState(draft.familyStatus);
+  const [fatherName, setFatherName] = useState(draft.fatherName);
+  const [fatherOccupation, setFatherOccupation] = useState(draft.fatherOccupation);
+  const [motherName, setMotherName] = useState(draft.motherName);
+  const [motherOccupation, setMotherOccupation] = useState(draft.motherOccupation);
+  const [parentsMaritalStatus, setParentsMaritalStatus] = useState(draft.parentsMaritalStatus);
+  const [siblings, setSiblings] = useState(draft.siblings);
+  const [brothersCount, setBrothersCount] = useState(draft.brothersCount);
+  const [sistersCount, setSistersCount] = useState(draft.sistersCount);
+  const [parentContact, setParentContact] = useState(draft.parentContact);
+  const [minAge, setMinAge] = useState(draft.minAge);
+  const [maxAge, setMaxAge] = useState(draft.maxAge);
+  const [ageRange, setAgeRange] = useState(draft.ageRange);
+  const [minHeight, setMinHeight] = useState(draft.minHeight);
+  const [maxHeight, setMaxHeight] = useState(draft.maxHeight);
+  const [prefDiet, setPrefDiet] = useState(draft.prefDiet);
+  const [prefMarital, setPrefMarital] = useState(draft.prefMarital);
+  const [prefManglik, setPrefManglik] = useState(draft.prefManglik);
+  const [prefEducation, setPrefEducation] = useState(draft.prefEducation);
+  const [prefOccupation, setPrefOccupation] = useState(draft.prefOccupation);
+  const [prefGender, setPrefGender] = useState(draft.prefGender);
+  const [prefCitizenship, setPrefCitizenship] = useState(draft.prefCitizenship);
+  const [prefLocation, setPrefLocation] = useState(draft.prefLocation);
+  const [partnerOtherAspects, setPartnerOtherAspects] = useState(draft.partnerOtherAspects);
 
   const [step, setStep] = useState(initialStep);
   const [saving, setSaving] = useState(false);
@@ -195,6 +195,19 @@ export function ProfileForm({
       income_currency: incomeCurrency || "INR",
       linkedin_url: linkedinUrl.trim() || null,
       contact_number: contactNumber.trim() || null,
+      whatsapp_number: whatsappNumber.trim() || null,
+      contact_email: contactEmail.trim() || null,
+      birth_country: birthCountry.trim() || null,
+      first_language: firstLanguage.trim() || null,
+      languages_spoken: languagesSpoken.split(",").map((item) => item.trim()).filter((item) => item !== ""),
+      smoking_habits: smokingHabits.trim() || null,
+      drinking_habits: drinkingHabits.trim() || null,
+      health_disclosure: healthDisclosure.trim() || null,
+      video_url: videoUrl.trim() || null,
+      is_khadayata_vaishnav: khadayataVaishnav !== "No",
+      employment_type: employmentType.trim() || null,
+      brothers_count: brothersCount.trim() === "" ? null : Math.round(Number(brothersCount)),
+      sisters_count: sistersCount.trim() === "" ? null : Math.round(Number(sistersCount)),
       manglik: manglik || null,
       gotra: gotra.trim() || null,
       nakshatra: nakshatra || null,
@@ -219,6 +232,7 @@ export function ProfileForm({
         max_age: maxAge ? Number(maxAge) : null,
         age_min: minAge ? Number(minAge) : (prefs.age_min ?? null),
         age_max: maxAge ? Number(maxAge) : (prefs.age_max ?? null),
+        age_range: preserveStructuredValue(ageRange, prefs.age_range),
         min_height: minHeight ? Number(minHeight) : null,
         max_height: maxHeight ? Number(maxHeight) : null,
         preferred_diet: prefDiet || null,
@@ -226,6 +240,9 @@ export function ProfileForm({
         preferred_manglik: prefManglik || null,
         preferred_education: prefEducation.trim() || null,
         preferred_occupation: prefOccupation.trim() || null,
+        gender: preserveStructuredValue(prefGender, prefs.gender),
+        citizenship: preserveStructuredValue(prefCitizenship, prefs.citizenship),
+        location: preserveStructuredValue(prefLocation, prefs.location),
         other_aspects: trimmedOtherAspects,
       },
     };
@@ -287,55 +304,95 @@ export function ProfileForm({
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
             <div>
-              <Label>Height (cm)</Label>
-              <Input type="number" placeholder="165" value={heightCm} onChange={(e) => setHeightCm(e.target.value)} min={120} max={220} className="mt-1.5" />
+              <Label htmlFor="profile-height">Height (cm)</Label>
+              <Input id="profile-height" type="number" placeholder="165" value={heightCm} onChange={(e) => setHeightCm(e.target.value)} min={120} max={220} className="mt-1.5" />
               {heightCm && <p className="text-xs text-muted-foreground mt-0.5">{cmToFeetInches(Number(heightCm))}</p>}
             </div>
             <div>
-              <Label>Weight (kg)</Label>
-              <Input type="number" placeholder="65" value={weightKg} onChange={(e) => setWeightKg(e.target.value)} min={30} max={200} className="mt-1.5" />
+              <Label htmlFor="profile-weight">Weight (kg)</Label>
+              <Input id="profile-weight" type="number" placeholder="65" value={weightKg} onChange={(e) => setWeightKg(e.target.value)} min={30} max={200} className="mt-1.5" />
             </div>
             <div>
-              <Label>Complexion</Label>
-              <Select value={complexion} onValueChange={setComplexion}><SelectTrigger className="mt-1.5"><SelectValue placeholder="Select..." /></SelectTrigger><SelectContent>{COMPLEXIONS.map(c => <SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent></Select>
+              <Label htmlFor="profile-complexion">Complexion</Label>
+              <Select value={complexion} onValueChange={setComplexion}><SelectTrigger id="profile-complexion" className="mt-1.5"><SelectValue placeholder="Select..." /></SelectTrigger><SelectContent>{optionsIncludingCurrent(COMPLEXIONS, complexion).map(c => <SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent></Select>
             </div>
             <div>
-              <Label>Blood Group</Label>
-              <Select value={bloodGroup} onValueChange={setBloodGroup}><SelectTrigger className="mt-1.5"><SelectValue placeholder="Select..." /></SelectTrigger><SelectContent>{BLOOD_GROUPS.map(b => <SelectItem key={b} value={b}>{b}</SelectItem>)}</SelectContent></Select>
+              <Label htmlFor="profile-blood">Blood Group</Label>
+              <Select value={bloodGroup} onValueChange={setBloodGroup}><SelectTrigger id="profile-blood" className="mt-1.5"><SelectValue placeholder="Select..." /></SelectTrigger><SelectContent>{optionsIncludingCurrent(BLOOD_GROUPS, bloodGroup).map(b => <SelectItem key={b} value={b}>{b}</SelectItem>)}</SelectContent></Select>
             </div>
             <div>
-              <Label>Diet</Label>
-              <Select value={diet} onValueChange={setDiet}><SelectTrigger className="mt-1.5"><SelectValue /></SelectTrigger><SelectContent>{DIETS.map(d => <SelectItem key={d} value={d}>{d}</SelectItem>)}</SelectContent></Select>
+              <Label htmlFor="profile-diet">Diet</Label>
+              <Select value={diet} onValueChange={setDiet}><SelectTrigger id="profile-diet" className="mt-1.5"><SelectValue /></SelectTrigger><SelectContent>{optionsIncludingCurrent(DIETS, diet).map(d => <SelectItem key={d} value={d}>{d}</SelectItem>)}</SelectContent></Select>
             </div>
             <div>
-              <Label>Marital Status</Label>
-              <Select value={maritalStatus} onValueChange={setMaritalStatus}><SelectTrigger className="mt-1.5"><SelectValue /></SelectTrigger><SelectContent>{MARITAL_STATUS.map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent></Select>
+              <Label htmlFor="profile-marital">Marital Status</Label>
+              <Select value={maritalStatus} onValueChange={setMaritalStatus}><SelectTrigger id="profile-marital" className="mt-1.5"><SelectValue /></SelectTrigger><SelectContent>{optionsIncludingCurrent(MARITAL_STATUS, maritalStatus).map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent></Select>
             </div>
             <div>
-              <Label>Glasses</Label>
-              <Select value={glasses} onValueChange={setGlasses}><SelectTrigger className="mt-1.5"><SelectValue placeholder="Select..." /></SelectTrigger><SelectContent>{GLASSES_OPTIONS.map(g => <SelectItem key={g} value={g}>{g}</SelectItem>)}</SelectContent></Select>
+              <Label htmlFor="profile-glasses">Glasses</Label>
+              <Select value={glasses} onValueChange={setGlasses}><SelectTrigger id="profile-glasses" className="mt-1.5"><SelectValue placeholder="Select..." /></SelectTrigger><SelectContent>{optionsIncludingCurrent(GLASSES_OPTIONS, glasses).map(g => <SelectItem key={g} value={g}>{g}</SelectItem>)}</SelectContent></Select>
             </div>
             <div>
-              <Label>Driving</Label>
-              <Select value={driving} onValueChange={setDriving}><SelectTrigger className="mt-1.5"><SelectValue placeholder="Select..." /></SelectTrigger><SelectContent>{DRIVING_OPTIONS.map(d => <SelectItem key={d} value={d}>{d}</SelectItem>)}</SelectContent></Select>
+              <Label htmlFor="profile-driving">Driving</Label>
+              <Select value={driving} onValueChange={setDriving}><SelectTrigger id="profile-driving" className="mt-1.5"><SelectValue placeholder="Select..." /></SelectTrigger><SelectContent>{optionsIncludingCurrent(DRIVING_OPTIONS, driving).map(d => <SelectItem key={d} value={d}>{d}</SelectItem>)}</SelectContent></Select>
             </div>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
             <div>
-              <Label>Contact Number</Label>
-              <Input placeholder="e.g., +91 98765 43210" value={contactNumber} onChange={(e) => setContactNumber(e.target.value)} className="mt-1.5" maxLength={20} />
+              <Label htmlFor="profile-contact">Contact Number</Label>
+              <Input id="profile-contact" placeholder="e.g., +91 98765 43210" value={contactNumber} onChange={(e) => setContactNumber(e.target.value)} className="mt-1.5" maxLength={20} />
             </div>
             <div>
-              <Label>Current City</Label>
-              <Input placeholder="e.g., Mumbai" value={currentCity} onChange={(e) => setCurrentCity(e.target.value)} className="mt-1.5" maxLength={100} />
+              <Label htmlFor="profile-whatsapp">WhatsApp Number</Label>
+              <Input id="profile-whatsapp" placeholder="e.g., +91 98765 43210" value={whatsappNumber} onChange={(e) => setWhatsappNumber(e.target.value)} className="mt-1.5" maxLength={20} />
             </div>
             <div>
-              <Label>Current State</Label>
-              <Input placeholder="e.g., Maharashtra" value={currentState} onChange={(e) => setCurrentState(e.target.value)} className="mt-1.5" maxLength={100} />
+              <Label htmlFor="profile-email">Contact Email</Label>
+              <Input id="profile-email" type="email" value={contactEmail} onChange={(e) => setContactEmail(e.target.value)} className="mt-1.5" maxLength={200} />
             </div>
             <div>
-              <Label>Country</Label>
-              <Input placeholder="e.g., India" value={country} onChange={(e) => setCountry(e.target.value)} className="mt-1.5" maxLength={100} />
+              <Label htmlFor="profile-city">Current City</Label>
+              <Input id="profile-city" placeholder="e.g., Mumbai" value={currentCity} onChange={(e) => setCurrentCity(e.target.value)} className="mt-1.5" maxLength={100} />
+            </div>
+            <div>
+              <Label htmlFor="profile-state">Current State</Label>
+              <Input id="profile-state" placeholder="e.g., Maharashtra" value={currentState} onChange={(e) => setCurrentState(e.target.value)} className="mt-1.5" maxLength={100} />
+            </div>
+            <div>
+              <Label htmlFor="profile-country">Country</Label>
+              <Input id="profile-country" placeholder="e.g., India" value={country} onChange={(e) => setCountry(e.target.value)} className="mt-1.5" maxLength={100} />
+            </div>
+            <div>
+              <Label htmlFor="profile-birth-country">Birth Country</Label>
+              <Input id="profile-birth-country" value={birthCountry} onChange={(e) => setBirthCountry(e.target.value)} className="mt-1.5" maxLength={100} />
+            </div>
+            <div>
+              <Label htmlFor="profile-first-language">First Language</Label>
+              <Input id="profile-first-language" value={firstLanguage} onChange={(e) => setFirstLanguage(e.target.value)} className="mt-1.5" maxLength={100} />
+            </div>
+            <div>
+              <Label htmlFor="profile-languages">Languages Spoken</Label>
+              <Input id="profile-languages" value={languagesSpoken} onChange={(e) => setLanguagesSpoken(e.target.value)} className="mt-1.5" maxLength={200} />
+            </div>
+            <div>
+              <Label htmlFor="profile-smoking">Smoking Habits</Label>
+              <Input id="profile-smoking" value={smokingHabits} onChange={(e) => setSmokingHabits(e.target.value)} className="mt-1.5" maxLength={100} />
+            </div>
+            <div>
+              <Label htmlFor="profile-drinking">Drinking Habits</Label>
+              <Input id="profile-drinking" value={drinkingHabits} onChange={(e) => setDrinkingHabits(e.target.value)} className="mt-1.5" maxLength={100} />
+            </div>
+            <div>
+              <Label htmlFor="profile-health">Health Disclosure</Label>
+              <Input id="profile-health" value={healthDisclosure} onChange={(e) => setHealthDisclosure(e.target.value)} className="mt-1.5" maxLength={300} />
+            </div>
+            <div>
+              <Label htmlFor="profile-video">Video URL</Label>
+              <Input id="profile-video" value={videoUrl} onChange={(e) => setVideoUrl(e.target.value)} className="mt-1.5" maxLength={300} />
+            </div>
+            <div>
+              <Label htmlFor="profile-vaishnav">Khadayata Vaishnav</Label>
+              <Select value={khadayataVaishnav} onValueChange={setKhadayataVaishnav}><SelectTrigger id="profile-vaishnav" className="mt-1.5"><SelectValue placeholder="Select..." /></SelectTrigger><SelectContent>{optionsIncludingCurrent(["Yes", "No"], khadayataVaishnav).map(v => <SelectItem key={v} value={v}>{v}</SelectItem>)}</SelectContent></Select>
             </div>
           </div>
           <div>
@@ -381,9 +438,10 @@ export function ProfileForm({
           <div>
             <Label>Hobbies & Interests</Label>
             <div className="flex flex-wrap gap-2 mt-1.5">
-              {HOBBIES.map(h => (
+              {choicesIncludingSelected(HOBBIES, hobbies).map(h => (
                 <button
                   key={h} type="button"
+                  aria-pressed={hobbies.includes(h)}
                   onClick={() => setHobbies(hobbies.includes(h) ? hobbies.filter(x => x !== h) : [...hobbies, h])}
                   className={`px-3 py-1.5 rounded-full text-xs font-medium transition-all border ${hobbies.includes(h) ? "gradient-warm text-primary-foreground border-transparent shadow-sm" : "bg-background text-muted-foreground border-border hover:border-secondary/50"}`}
                 >
@@ -400,38 +458,42 @@ export function ProfileForm({
         <div className="space-y-4">
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
             <div>
-              <Label>Education Level</Label>
-              <Select value={educationLevel} onValueChange={setEducationLevel}><SelectTrigger className="mt-1.5"><SelectValue placeholder="Select..." /></SelectTrigger><SelectContent>{EDUCATION_LEVELS.map(e => <SelectItem key={e} value={e}>{e}</SelectItem>)}</SelectContent></Select>
+              <Label htmlFor="profile-education">Education Level</Label>
+              <Select value={educationLevel} onValueChange={setEducationLevel}><SelectTrigger id="profile-education" className="mt-1.5"><SelectValue placeholder="Select..." /></SelectTrigger><SelectContent>{optionsIncludingCurrent(EDUCATION_LEVELS, educationLevel).map(e => <SelectItem key={e} value={e}>{e}</SelectItem>)}</SelectContent></Select>
             </div>
             <div>
-              <Label>Field of Study</Label>
-              <Input placeholder="e.g., Computer Science" value={educationField} onChange={(e) => setEducationField(e.target.value)} className="mt-1.5" maxLength={200} />
+              <Label htmlFor="profile-field">Field of Study</Label>
+              <Input id="profile-field" placeholder="e.g., Computer Science" value={educationField} onChange={(e) => setEducationField(e.target.value)} className="mt-1.5" maxLength={200} />
             </div>
             <div>
-              <Label>Position / Job Title</Label>
-              <Input placeholder="e.g., Software Engineer" value={positionTitle} onChange={(e) => setPositionTitle(e.target.value)} className="mt-1.5" maxLength={200} />
+              <Label htmlFor="profile-position">Position / Job Title</Label>
+              <Input id="profile-position" placeholder="e.g., Software Engineer" value={positionTitle} onChange={(e) => setPositionTitle(e.target.value)} className="mt-1.5" maxLength={200} />
             </div>
             <div>
-              <Label>Company / Business</Label>
-              <Input placeholder="e.g., Tata Consultancy" value={businessName} onChange={(e) => setBusinessName(e.target.value)} className="mt-1.5" maxLength={200} />
+              <Label htmlFor="profile-business">Company / Business</Label>
+              <Input id="profile-business" placeholder="e.g., Tata Consultancy" value={businessName} onChange={(e) => setBusinessName(e.target.value)} className="mt-1.5" maxLength={200} />
             </div>
             <div>
-              <Label>Annual Income</Label>
+              <Label htmlFor="profile-income">Annual Income</Label>
               <div className="flex gap-2 mt-1.5">
                 <Select value={incomeCurrency} onValueChange={setIncomeCurrency}>
-                  <SelectTrigger className="w-20"><SelectValue /></SelectTrigger>
-                  <SelectContent>{CURRENCIES.map(c => <SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent>
+                  <SelectTrigger id="profile-currency" aria-label="Income currency" className="w-20"><SelectValue /></SelectTrigger>
+                  <SelectContent>{optionsIncludingCurrent(CURRENCIES, incomeCurrency).map(c => <SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent>
                 </Select>
-                <Input type="number" placeholder="e.g., 1200000" value={income} onChange={(e) => setIncome(e.target.value)} />
+                <Input id="profile-income" type="number" placeholder="e.g., 1200000" value={income} onChange={(e) => setIncome(e.target.value)} />
               </div>
             </div>
             <div>
-              <Label>Visa Type</Label>
-              <Select value={visaType} onValueChange={setVisaType}><SelectTrigger className="mt-1.5"><SelectValue placeholder="Select..." /></SelectTrigger><SelectContent>{VISA_TYPES.map(v => <SelectItem key={v} value={v}>{v}</SelectItem>)}</SelectContent></Select>
+              <Label htmlFor="profile-employment">Employment Type</Label>
+              <Input id="profile-employment" value={employmentType} onChange={(e) => setEmploymentType(e.target.value)} className="mt-1.5" maxLength={100} />
+            </div>
+            <div>
+              <Label htmlFor="profile-visa">Visa Type</Label>
+              <Select value={visaType} onValueChange={setVisaType}><SelectTrigger id="profile-visa" className="mt-1.5"><SelectValue placeholder="Select..." /></SelectTrigger><SelectContent>{optionsIncludingCurrent(VISA_TYPES, visaType).map(v => <SelectItem key={v} value={v}>{v}</SelectItem>)}</SelectContent></Select>
             </div>
             <div className="col-span-2 sm:col-span-3">
-              <Label>LinkedIn URL</Label>
-              <Input placeholder="https://linkedin.com/in/yourprofile" value={linkedinUrl} onChange={(e) => setLinkedinUrl(e.target.value)} className="mt-1.5" maxLength={300} />
+              <Label htmlFor="profile-linkedin">LinkedIn URL</Label>
+              <Input id="profile-linkedin" placeholder="https://linkedin.com/in/yourprofile" value={linkedinUrl} onChange={(e) => setLinkedinUrl(e.target.value)} className="mt-1.5" maxLength={300} />
             </div>
           </div>
         </div>
@@ -446,32 +508,32 @@ export function ProfileForm({
             </h4>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
               <div>
-                <Label>Manglik</Label>
-                <Select value={manglik} onValueChange={setManglik}><SelectTrigger className="mt-1.5"><SelectValue placeholder="Select..." /></SelectTrigger><SelectContent>{MANGLIK.map(m => <SelectItem key={m} value={m}>{m}</SelectItem>)}</SelectContent></Select>
+                <Label htmlFor="profile-manglik">Manglik</Label>
+                <Select value={manglik} onValueChange={setManglik}><SelectTrigger id="profile-manglik" className="mt-1.5"><SelectValue placeholder="Select..." /></SelectTrigger><SelectContent>{optionsIncludingCurrent(MANGLIK, manglik).map(m => <SelectItem key={m} value={m}>{m}</SelectItem>)}</SelectContent></Select>
               </div>
               <div>
-                <Label>Gotra</Label>
-                <Input placeholder="e.g., Kashyap" value={gotra} onChange={(e) => setGotra(e.target.value)} className="mt-1.5" />
+                <Label htmlFor="profile-gotra">Gotra</Label>
+                <Input id="profile-gotra" placeholder="e.g., Kashyap" value={gotra} onChange={(e) => setGotra(e.target.value)} className="mt-1.5" />
               </div>
               <div>
-                <Label>Rashi (Moon Sign)</Label>
-                <Select value={rashi} onValueChange={setRashi}><SelectTrigger className="mt-1.5"><SelectValue placeholder="Select..." /></SelectTrigger><SelectContent>{RASHIS.map(r => <SelectItem key={r} value={r}>{r}</SelectItem>)}</SelectContent></Select>
+                <Label htmlFor="profile-rashi">Rashi (Moon Sign)</Label>
+                <Select value={rashi} onValueChange={setRashi}><SelectTrigger id="profile-rashi" className="mt-1.5"><SelectValue placeholder="Select..." /></SelectTrigger><SelectContent>{optionsIncludingCurrent(RASHIS, rashi).map(r => <SelectItem key={r} value={r}>{r}</SelectItem>)}</SelectContent></Select>
               </div>
               <div>
-                <Label>Nakshatra (Birth Star)</Label>
-                <Select value={nakshatra} onValueChange={setNakshatra}><SelectTrigger className="mt-1.5"><SelectValue placeholder="Select..." /></SelectTrigger><SelectContent>{NAKSHATRAS.map(n => <SelectItem key={n} value={n}>{n}</SelectItem>)}</SelectContent></Select>
+                <Label htmlFor="profile-nakshatra">Nakshatra (Birth Star)</Label>
+                <Select value={nakshatra} onValueChange={setNakshatra}><SelectTrigger id="profile-nakshatra" className="mt-1.5"><SelectValue placeholder="Select..." /></SelectTrigger><SelectContent>{optionsIncludingCurrent(NAKSHATRAS, nakshatra).map(n => <SelectItem key={n} value={n}>{n}</SelectItem>)}</SelectContent></Select>
               </div>
               <div>
-                <Label>Native Place</Label>
-                <Input placeholder="e.g., Rajkot, Gujarat" value={nativePlace} onChange={(e) => setNativePlace(e.target.value)} className="mt-1.5" />
+                <Label htmlFor="profile-native">Native Place</Label>
+                <Input id="profile-native" placeholder="e.g., Rajkot, Gujarat" value={nativePlace} onChange={(e) => setNativePlace(e.target.value)} className="mt-1.5" />
               </div>
               <div>
-                <Label>Ekda</Label>
-                <Input placeholder="e.g., Ekda name" value={ekda} onChange={(e) => setEkda(e.target.value)} className="mt-1.5" maxLength={100} />
+                <Label htmlFor="profile-ekda">Ekda</Label>
+                <Input id="profile-ekda" placeholder="e.g., Ekda name" value={ekda} onChange={(e) => setEkda(e.target.value)} className="mt-1.5" maxLength={100} />
               </div>
               <div>
-                <Label>Kuldevi</Label>
-                <Input placeholder="e.g., Kuldevi name" value={kuldevi} onChange={(e) => setKuldevi(e.target.value)} className="mt-1.5" maxLength={100} />
+                <Label htmlFor="profile-kuldevi">Kuldevi</Label>
+                <Input id="profile-kuldevi" placeholder="e.g., Kuldevi name" value={kuldevi} onChange={(e) => setKuldevi(e.target.value)} className="mt-1.5" maxLength={100} />
               </div>
             </div>
           </CardContent>
@@ -483,40 +545,48 @@ export function ProfileForm({
         <div className="space-y-4">
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <Label>Family Type</Label>
-              <Select value={familyType} onValueChange={setFamilyType}><SelectTrigger className="mt-1.5"><SelectValue placeholder="Select..." /></SelectTrigger><SelectContent>{FAMILY_TYPES.map(f => <SelectItem key={f} value={f}>{f}</SelectItem>)}</SelectContent></Select>
+              <Label htmlFor="profile-family-type">Family Type</Label>
+              <Select value={familyType} onValueChange={setFamilyType}><SelectTrigger id="profile-family-type" className="mt-1.5"><SelectValue placeholder="Select..." /></SelectTrigger><SelectContent>{optionsIncludingCurrent(FAMILY_TYPES, familyType).map(f => <SelectItem key={f} value={f}>{f}</SelectItem>)}</SelectContent></Select>
             </div>
             <div>
-              <Label>Family Status</Label>
-              <Select value={familyStatus} onValueChange={setFamilyStatus}><SelectTrigger className="mt-1.5"><SelectValue placeholder="Select..." /></SelectTrigger><SelectContent>{FAMILY_STATUS.map(f => <SelectItem key={f} value={f}>{f}</SelectItem>)}</SelectContent></Select>
+              <Label htmlFor="profile-family-status">Family Status</Label>
+              <Select value={familyStatus} onValueChange={setFamilyStatus}><SelectTrigger id="profile-family-status" className="mt-1.5"><SelectValue placeholder="Select..." /></SelectTrigger><SelectContent>{optionsIncludingCurrent(FAMILY_STATUS, familyStatus).map(f => <SelectItem key={f} value={f}>{f}</SelectItem>)}</SelectContent></Select>
             </div>
             <div>
-              <Label>Father's Name</Label>
-              <Input placeholder="e.g., Rameshbhai" value={fatherName} onChange={(e) => setFatherName(e.target.value)} className="mt-1.5" maxLength={100} />
+              <Label htmlFor="profile-father">Father's Name</Label>
+              <Input id="profile-father" placeholder="e.g., Rameshbhai" value={fatherName} onChange={(e) => setFatherName(e.target.value)} className="mt-1.5" maxLength={100} />
             </div>
             <div>
-              <Label>Father's Profession</Label>
-              <Input placeholder="e.g., Business Owner" value={fatherOccupation} onChange={(e) => setFatherOccupation(e.target.value)} className="mt-1.5" />
+              <Label htmlFor="profile-father-job">Father's Profession</Label>
+              <Input id="profile-father-job" placeholder="e.g., Business Owner" value={fatherOccupation} onChange={(e) => setFatherOccupation(e.target.value)} className="mt-1.5" />
             </div>
             <div>
-              <Label>Mother's Name</Label>
-              <Input placeholder="e.g., Sumitraben" value={motherName} onChange={(e) => setMotherName(e.target.value)} className="mt-1.5" maxLength={100} />
+              <Label htmlFor="profile-mother">Mother's Name</Label>
+              <Input id="profile-mother" placeholder="e.g., Sumitraben" value={motherName} onChange={(e) => setMotherName(e.target.value)} className="mt-1.5" maxLength={100} />
             </div>
             <div>
-              <Label>Mother's Profession</Label>
-              <Input placeholder="e.g., Homemaker" value={motherOccupation} onChange={(e) => setMotherOccupation(e.target.value)} className="mt-1.5" />
+              <Label htmlFor="profile-mother-job">Mother's Profession</Label>
+              <Input id="profile-mother-job" placeholder="e.g., Homemaker" value={motherOccupation} onChange={(e) => setMotherOccupation(e.target.value)} className="mt-1.5" />
             </div>
             <div>
-              <Label>Parents' Marital Status</Label>
-              <Select value={parentsMaritalStatus} onValueChange={setParentsMaritalStatus}><SelectTrigger className="mt-1.5"><SelectValue /></SelectTrigger><SelectContent>{PARENTS_MARITAL_STATUS.map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent></Select>
+              <Label htmlFor="profile-parents">Parents' Marital Status</Label>
+              <Select value={parentsMaritalStatus} onValueChange={setParentsMaritalStatus}><SelectTrigger id="profile-parents" className="mt-1.5"><SelectValue /></SelectTrigger><SelectContent>{optionsIncludingCurrent(PARENTS_MARITAL_STATUS, parentsMaritalStatus).map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent></Select>
             </div>
             <div>
-              <Label>Siblings</Label>
-              <Input placeholder="e.g., 1 Elder Brother (Married)" value={siblings} onChange={(e) => setSiblings(e.target.value)} className="mt-1.5" />
+              <Label htmlFor="profile-siblings">Siblings</Label>
+              <Input id="profile-siblings" placeholder="e.g., 1 Elder Brother (Married)" value={siblings} onChange={(e) => setSiblings(e.target.value)} className="mt-1.5" />
             </div>
             <div>
-              <Label>Parent's Contact Number</Label>
-              <Input placeholder="e.g., +91 98765 43210" value={parentContact} onChange={(e) => setParentContact(e.target.value)} className="mt-1.5" maxLength={20} />
+              <Label htmlFor="profile-brothers">Brothers</Label>
+              <Input id="profile-brothers" type="number" value={brothersCount} onChange={(e) => setBrothersCount(e.target.value)} className="mt-1.5" min={0} />
+            </div>
+            <div>
+              <Label htmlFor="profile-sisters">Sisters</Label>
+              <Input id="profile-sisters" type="number" value={sistersCount} onChange={(e) => setSistersCount(e.target.value)} className="mt-1.5" min={0} />
+            </div>
+            <div>
+              <Label htmlFor="profile-parent-contact">Parent's Contact Number</Label>
+              <Input id="profile-parent-contact" placeholder="e.g., +91 98765 43210" value={parentContact} onChange={(e) => setParentContact(e.target.value)} className="mt-1.5" maxLength={20} />
             </div>
           </div>
         </div>
@@ -539,34 +609,50 @@ export function ProfileForm({
                 <Input id="partner-max-age" type="number" value={maxAge} onChange={(e) => setMaxAge(e.target.value)} min={18} max={60} className="mt-1.5" />
               </div>
               <div>
-                <Label>Min Height (cm)</Label>
-                <Input type="number" value={minHeight} onChange={(e) => setMinHeight(e.target.value)} min={120} max={220} className="mt-1.5" />
+                <Label htmlFor="partner-age-range">Age range</Label>
+                <Input id="partner-age-range" value={ageRange} onChange={(e) => setAgeRange(e.target.value)} className="mt-1.5" />
+              </div>
+              <div>
+                <Label htmlFor="partner-min-height">Min Height (cm)</Label>
+                <Input id="partner-min-height" type="number" value={minHeight} onChange={(e) => setMinHeight(e.target.value)} min={120} max={220} className="mt-1.5" />
                 {minHeight && <p className="text-xs text-muted-foreground mt-0.5">{cmToFeetInches(Number(minHeight))}</p>}
               </div>
               <div>
-                <Label>Max Height (cm)</Label>
-                <Input type="number" value={maxHeight} onChange={(e) => setMaxHeight(e.target.value)} min={120} max={220} className="mt-1.5" />
+                <Label htmlFor="partner-max-height">Max Height (cm)</Label>
+                <Input id="partner-max-height" type="number" value={maxHeight} onChange={(e) => setMaxHeight(e.target.value)} min={120} max={220} className="mt-1.5" />
                 {maxHeight && <p className="text-xs text-muted-foreground mt-0.5">{cmToFeetInches(Number(maxHeight))}</p>}
               </div>
               <div>
-                <Label>Diet Preference</Label>
-                <Select value={prefDiet} onValueChange={setPrefDiet}><SelectTrigger className="mt-1.5"><SelectValue placeholder="Any" /></SelectTrigger><SelectContent>{DIETS.map(d => <SelectItem key={d} value={d}>{d}</SelectItem>)}</SelectContent></Select>
+                <Label htmlFor="partner-diet">Diet Preference</Label>
+                <Select value={prefDiet} onValueChange={setPrefDiet}><SelectTrigger id="partner-diet" className="mt-1.5"><SelectValue placeholder="Any" /></SelectTrigger><SelectContent>{optionsIncludingCurrent(DIETS, prefDiet).map(d => <SelectItem key={d} value={d}>{d}</SelectItem>)}</SelectContent></Select>
               </div>
               <div>
-                <Label>Marital Status</Label>
-                <Select value={prefMarital} onValueChange={setPrefMarital}><SelectTrigger className="mt-1.5"><SelectValue placeholder="Any" /></SelectTrigger><SelectContent>{MARITAL_STATUS.map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent></Select>
+                <Label htmlFor="partner-marital">Preferred Marital Status</Label>
+                <Select value={prefMarital} onValueChange={setPrefMarital}><SelectTrigger id="partner-marital" className="mt-1.5"><SelectValue placeholder="Any" /></SelectTrigger><SelectContent>{optionsIncludingCurrent(MARITAL_STATUS, prefMarital).map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent></Select>
               </div>
               <div>
-                <Label>Manglik Preference</Label>
-                <Select value={prefManglik} onValueChange={setPrefManglik}><SelectTrigger className="mt-1.5"><SelectValue placeholder="Any" /></SelectTrigger><SelectContent>{[...MANGLIK, "Doesn't Matter"].map(m => <SelectItem key={m} value={m}>{m}</SelectItem>)}</SelectContent></Select>
+                <Label htmlFor="partner-manglik">Manglik Preference</Label>
+                <Select value={prefManglik} onValueChange={setPrefManglik}><SelectTrigger id="partner-manglik" className="mt-1.5"><SelectValue placeholder="Any" /></SelectTrigger><SelectContent>{optionsIncludingCurrent([...MANGLIK, "Doesn't Matter"], prefManglik).map(m => <SelectItem key={m} value={m}>{m}</SelectItem>)}</SelectContent></Select>
               </div>
               <div>
-                <Label>Education</Label>
-                <Select value={prefEducation} onValueChange={setPrefEducation}><SelectTrigger className="mt-1.5"><SelectValue placeholder="Any" /></SelectTrigger><SelectContent>{EDUCATION_LEVELS.map(e => <SelectItem key={e} value={e}>{e}</SelectItem>)}</SelectContent></Select>
+                <Label htmlFor="partner-education">Preferred Education</Label>
+                <Select value={prefEducation} onValueChange={setPrefEducation}><SelectTrigger id="partner-education" className="mt-1.5"><SelectValue placeholder="Any" /></SelectTrigger><SelectContent>{optionsIncludingCurrent(EDUCATION_LEVELS, prefEducation).map(e => <SelectItem key={e} value={e}>{e}</SelectItem>)}</SelectContent></Select>
               </div>
               <div>
-                <Label>Occupation</Label>
-                <Input placeholder="e.g., Business, Professional" value={prefOccupation} onChange={(e) => setPrefOccupation(e.target.value)} className="mt-1.5" />
+                <Label htmlFor="partner-occupation">Occupation</Label>
+                <Input id="partner-occupation" placeholder="e.g., Business, Professional" value={prefOccupation} onChange={(e) => setPrefOccupation(e.target.value)} className="mt-1.5" />
+              </div>
+              <div>
+                <Label htmlFor="partner-gender">Preferred Gender</Label>
+                <Input id="partner-gender" value={prefGender} onChange={(e) => setPrefGender(e.target.value)} className="mt-1.5" />
+              </div>
+              <div>
+                <Label htmlFor="partner-citizenship">Preferred Citizenship</Label>
+                <Input id="partner-citizenship" value={prefCitizenship} onChange={(e) => setPrefCitizenship(e.target.value)} className="mt-1.5" />
+              </div>
+              <div>
+                <Label htmlFor="partner-location">Preferred Location</Label>
+                <Input id="partner-location" value={prefLocation} onChange={(e) => setPrefLocation(e.target.value)} className="mt-1.5" />
               </div>
             </div>
             <div className="mt-4">
