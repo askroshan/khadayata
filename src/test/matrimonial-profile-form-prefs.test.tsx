@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderApp } from "@/test/helpers/render-app";
-import { ProfileForm } from "@/components/matrimonial/ProfileForm";
+import { PROFILE_FORM_PARTNER_STEP, ProfileForm } from "@/components/matrimonial/ProfileForm";
 import type { MatrimonialProfile } from "@/components/matrimonial/constants";
 
 const updateEqMock = vi.fn().mockResolvedValue({ error: null });
@@ -140,5 +140,34 @@ describe("ProfileForm dual citizenship & imported preferences preservation", () 
     expect(savedPrefs.other_aspects).toBe("Honest, family oriented");
     expect(savedPrefs.min_age).toBe(24);
     expect(savedPrefs.max_age).toBe(30);
+  });
+
+  it("opens an imported profile on partner preferences and saves that step", async () => {
+    const user = userEvent.setup();
+    const onSuccess = vi.fn();
+    renderApp(
+      <ProfileForm
+        initial={makeImportedProfile()}
+        initialStep={PROFILE_FORM_PARTNER_STEP}
+        memberId="m-dual-1"
+        onSuccess={onSuccess}
+      />,
+    );
+
+    expect(screen.getByLabelText("Min Age")).toHaveValue(24);
+    expect(screen.getByLabelText("Max Age")).toHaveValue(30);
+    expect(screen.getByLabelText("Other Partner Preferences / Notes")).toHaveValue("Honest, family oriented");
+    expect(screen.queryByLabelText("About Me / Bio")).toBeNull();
+
+    await user.clear(screen.getByLabelText("Min Age"));
+    await user.type(screen.getByLabelText("Min Age"), "26");
+    await user.click(screen.getByRole("button", { name: "Update Profile" }));
+
+    expect(updateEqMock).toHaveBeenCalledWith("id", "mp-dual-1");
+    const savedPayload = updateMock.mock.calls[0][0] as { preferences: Record<string, unknown> };
+    expect(savedPayload.preferences.min_age).toBe(26);
+    expect(savedPayload.preferences.age_range).toBe("Upto 2 years older or 4 years younger than Candidate");
+    expect(savedPayload.preferences.education).toEqual(["PhD", "Masters"]);
+    expect(onSuccess).toHaveBeenCalledTimes(1);
   });
 });

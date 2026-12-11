@@ -3,10 +3,13 @@ import {
   archiveThenDeletePlan,
   isOwnMatrimonialProfile,
   isProfileTiedToAccount,
+  matrimonialManageActions,
   matrimonialManageMode,
   normalizeProfileEmail,
   ownMatrimonialProfileFilters,
   partnerPreferenceLines,
+  pickOwnMatrimonialProfile,
+  profileTieFromRow,
 } from "@/lib/matrimonial-profile-archive";
 
 describe("matrimonial profile archive ownership", () => {
@@ -115,6 +118,88 @@ describe("matrimonial profile archive ownership", () => {
       { label: "Age range", value: "40" },
       { label: "Height range", value: "190 cm" },
     ]);
+  });
+
+  it("picks the owner's imported row once when member and email queries both return it", () => {
+    const owner = { memberId: "member-1", email: "owner@example.com", userId: "user-1" };
+    const imported = {
+      id: "profile-1",
+      member_id: "stub",
+      contact_email: "owner@example.com",
+      member: null,
+    };
+    const stranger = {
+      id: "profile-2",
+      member_id: "other",
+      guardian_member_id: "parent",
+      contact_email: "other@example.com",
+      member: { email: "other@example.com", user_id: "other-user" },
+    };
+    expect(pickOwnMatrimonialProfile(null, undefined, owner)).toBeNull();
+    expect(pickOwnMatrimonialProfile([stranger, stranger, imported], [imported], owner)).toEqual(imported);
+    expect(pickOwnMatrimonialProfile([stranger], [], owner)).toBeNull();
+    expect(
+      pickOwnMatrimonialProfile(
+        [{ id: "profile-3", member_id: "child", guardian_member_id: "member-1", member: { email: null, user_id: null } }],
+        undefined,
+        owner,
+      )?.id,
+    ).toBe("profile-3");
+  });
+
+  it("shows edit and partner preferences for an existing profile, and delete only when the account is tied", () => {
+    expect(matrimonialManageActions(null, true)).toEqual({
+      showEditor: false,
+      showPartnerPreferences: false,
+      showDelete: false,
+      showCreate: false,
+      showVouch: false,
+    });
+    expect(matrimonialManageActions("existing", false)).toEqual({
+      showEditor: true,
+      showPartnerPreferences: true,
+      showDelete: false,
+      showCreate: false,
+      showVouch: false,
+    });
+    expect(matrimonialManageActions("existing", true).showDelete).toBe(true);
+    expect(matrimonialManageActions("create", true)).toMatchObject({ showCreate: true, showEditor: false, showVouch: false });
+    expect(matrimonialManageActions("vouch", false)).toMatchObject({ showVouch: true, showCreate: false, showDelete: false });
+  });
+
+  it("ties a profile by the embedded member email, or by the signed-in member when that row is theirs", () => {
+    expect(profileTieFromRow(
+      { member_id: "stub", contact_email: "owner@example.com", member: { email: "stub@example.com", user_id: "stub-user" } },
+      { id: "member-1", email: "owner@example.com", user_id: "user-1" },
+    )).toEqual({
+      contactEmail: "owner@example.com",
+      memberEmail: "stub@example.com",
+      memberUserId: "stub-user",
+    });
+    expect(profileTieFromRow(
+      { member_id: "member-1", contact_email: null, member: { email: null, user_id: undefined } },
+      { id: "member-1", email: "owner@example.com", user_id: "user-1" },
+    )).toEqual({
+      contactEmail: null,
+      memberEmail: "owner@example.com",
+      memberUserId: "user-1",
+    });
+    expect(profileTieFromRow(
+      { member_id: "stub", contact_email: null, member: null },
+      null,
+    )).toEqual({
+      contactEmail: null,
+      memberEmail: null,
+      memberUserId: null,
+    });
+    expect(profileTieFromRow(
+      { member_id: "member-1", member: { email: undefined, user_id: null } },
+      { id: "member-1" },
+    )).toEqual({
+      contactEmail: undefined,
+      memberEmail: null,
+      memberUserId: null,
+    });
   });
 
   it("lets an imported profile be managed without a vouch, and requires a vouch only to create", () => {

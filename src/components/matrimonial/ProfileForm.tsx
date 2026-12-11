@@ -281,8 +281,8 @@ export function ProfileForm({
             </div>
           </div>
           <div>
-            <Label>About Me / Bio</Label>
-            <Textarea placeholder="Tell potential matches about yourself..." value={about} onChange={(e) => setAbout(e.target.value)} className="mt-1.5 min-h-[80px]" maxLength={1000} />
+            <Label htmlFor="profile-about">About Me / Bio</Label>
+            <Textarea id="profile-about" placeholder="Tell potential matches about yourself..." value={about} onChange={(e) => setAbout(e.target.value)} className="mt-1.5 min-h-[80px]" maxLength={1000} />
             <p className="text-xs text-muted-foreground mt-1">{about.length}/1000</p>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
@@ -531,12 +531,12 @@ export function ProfileForm({
             </h4>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
               <div>
-                <Label>Min Age</Label>
-                <Input type="number" value={minAge} onChange={(e) => setMinAge(e.target.value)} min={18} max={60} className="mt-1.5" />
+                <Label htmlFor="partner-min-age">Min Age</Label>
+                <Input id="partner-min-age" type="number" value={minAge} onChange={(e) => setMinAge(e.target.value)} min={18} max={60} className="mt-1.5" />
               </div>
               <div>
-                <Label>Max Age</Label>
-                <Input type="number" value={maxAge} onChange={(e) => setMaxAge(e.target.value)} min={18} max={60} className="mt-1.5" />
+                <Label htmlFor="partner-max-age">Max Age</Label>
+                <Input id="partner-max-age" type="number" value={maxAge} onChange={(e) => setMaxAge(e.target.value)} min={18} max={60} className="mt-1.5" />
               </div>
               <div>
                 <Label>Min Height (cm)</Label>
