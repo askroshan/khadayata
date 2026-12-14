@@ -48,6 +48,16 @@ test.describe("account signup and login", () => {
   });
 
   test("creates one account, signs in, and rejects a duplicate email", async ({ page, baseURL }) => {
+    // Local edge runtime intentionally omits external EMAILIT_API_KEY / ACUMBAMAIL_AUTH_TOKEN
+    // so tests never send real emails; bypass only the external email-deliverability check
+    // while keeping GoTrue /auth/v1/signup and Postgres handle_new_user() 100% live.
+    await page.route("**/functions/v1/verify-email", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ allowed: true, score: 100, risk: "low", result: "safe", is_disposable: false }),
+      }),
+    );
     const email = `e2e-signup-login-${Date.now()}@example.com`;
     await signUpViaUi(page, email);
 

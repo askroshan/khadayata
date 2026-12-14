@@ -89,6 +89,7 @@ const pillars = [
             "e2e/account-signup-login.spec.ts",
             "e2e/role-authenticated.spec.ts",
           ],
+          env: { ...process.env, PLAYWRIGHT_PORT: process.env.PLAYWRIGHT_PORT ?? "8085" },
         },
       ]
     : []),
@@ -111,6 +112,7 @@ for (const pillar of pillars) {
   const res = spawnSync(pillar.cmd, pillar.args, {
     stdio: "inherit",
     shell: process.platform === "win32",
+    env: pillar.env ?? process.env,
   });
   const ok = res.status === 0;
   results.push({ name: pillar.name, ok });
