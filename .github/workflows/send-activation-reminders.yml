@@ -1,0 +1,145 @@
+name: Send Activation Reminders (Never Logged In)
+
+on:
+  workflow_dispatch:
+    inputs:
+      send:
+        description: "Actually send emails (false = dry run)"
+        required: true
+        default: "false"
+        type: choice
+        options:
+          - "false"
+          - "true"
+      delay_ms:
+        description: "Delay between emails in milliseconds"
+        required: false
+        default: "1200"
+        type: string
+
+jobs:
+  send-reminders:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Configure SSH
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -p "${{ secrets.VPS_SSH_PORT }}" -H "${{ secrets.VPS_HOST }}" >> ~/.ssh/known_hosts
+
+      - name: Dispatch member_activation_reminder to never-logged-in members
+        env:
+          DO_SEND: ${{ inputs.send }}
+          DELAY_MS: ${{ inputs.delay_ms }}
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+        run: |
+          ssh -i ~/.ssh/deploy_key -p "${{ secrets.VPS_SSH_PORT }}" "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}" \
+            "DO_SEND=$(printf '%q' "$DO_SEND") DELAY_MS=$(printf '%q' "$DELAY_MS") VITE_SUPABASE_URL=$(printf '%q' "$VITE_SUPABASE_URL") bash -s" <<'EOF'
+          set -euo pipefail
+
+          DB_CONTAINER=$(docker ps --format '{{.Names}}' | grep -E 'supabase[-_]?db' | head -n 1 || true)
+          FN_CONTAINER=$(docker ps --format '{{.Names}}' | grep -E 'edge[-_]?functions|supabase.*functions' | head -n 1 || true)
+          if [ -z "${DB_CONTAINER}" ] || [ -z "${FN_CONTAINER}" ]; then
+            echo "ERROR: Missing DB or Edge Functions container on VPS" >&2
+            exit 1
+          fi
+
+          COMPOSE_DIR=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' "${FN_CONTAINER}" || true)
+          SERVICE_ROLE_KEY=$(grep -E '^SERVICE_ROLE_KEY=' "${COMPOSE_DIR}/.env" | head -n 1 | cut -d= -f2- | tr -d '"' | tr -d "'")
+          if [ -z "${SERVICE_ROLE_KEY}" ]; then
+            echo "ERROR: Could not read SERVICE_ROLE_KEY from ${COMPOSE_DIR}/.env" >&2
+            exit 1
+          fi
+
+          DB_USER=$(docker exec "${DB_CONTAINER}" psql -U supabase_admin -d postgres -tAc "SELECT current_user;" 2>/dev/null || echo "postgres")
+
+          ROWS_JSON=$(docker exec "${DB_CONTAINER}" psql -U "${DB_USER}" -d postgres -tAc "
+            SELECT coalesce(json_agg(row_to_json(t)), '[]'::json)::text
+            FROM (
+              SELECT
+                m.id AS member_id,
+                lower(btrim(u.email)) AS email,
+                coalesce(
+                  nullif(btrim(m.first_name), ''),
+                  nullif(btrim(u.raw_user_meta_data->>'first_name'), ''),
+                  'Member'
+                ) AS raw_first_name,
+                coalesce(m.global_id, '') AS global_id
+              FROM public.members m
+              JOIN auth.users u ON u.id = m.user_id
+              WHERE m.is_deleted = false
+                AND m.suspended = false
+                AND m.blocked = false
+                AND u.last_sign_in_at IS NULL
+                AND u.email IS NOT NULL
+                AND lower(btrim(u.email)) !~ '@(khadayataonline\.com|test\.local|example\.com)$'
+              ORDER BY m.created_at ASC
+            ) t;
+          ")
+
+          export ROWS_JSON SERVICE_ROLE_KEY DO_SEND DELAY_MS VITE_SUPABASE_URL
+          python3 - <<'PYEOF'
+          import json, os, time, urllib.request, urllib.error
+
+          rows = json.loads(os.environ["ROWS_JSON"])
+          do_send = os.environ.get("DO_SEND") == "true"
+          delay_s = max(0.0, float(os.environ.get("DELAY_MS", "1200")) / 1000.0)
+          base_url = os.environ["VITE_SUPABASE_URL"].rstrip("/")
+          service_key = os.environ["SERVICE_ROLE_KEY"]
+          stubs = {"", "member", "pending", "verification"}
+
+          print(f"Mode: {'LIVE SEND' if do_send else 'DRY RUN'}")
+          print(f"Eligible never-logged-in active members: {len(rows)}")
+
+          if not do_send:
+              for r in rows[:10]:
+                  name = r["raw_first_name"].strip()
+                  if name.lower() in stubs:
+                      name = "Member"
+                  print(f"  sample: {name} (global_id={'yes' if r['global_id'] else 'no'})")
+              raise SystemExit(0)
+
+          sent = 0
+          failed = 0
+          for i, r in enumerate(rows, 1):
+              name = r["raw_first_name"].strip()
+              if name.lower() in stubs:
+                  name = "Member"
+              payload = json.dumps({
+                  "to": r["email"],
+                  "template": "member_activation_reminder",
+                  "vars": {
+                      "name": name,
+                      "global_id": r["global_id"],
+                      "login_url": "https://khadayataonline.com/auth",
+                  },
+              }).encode("utf-8")
+              req = urllib.request.Request(
+                  f"{base_url}/functions/v1/send-email",
+                  data=payload,
+                  headers={
+                      "Content-Type": "application/json",
+                      "Authorization": f"Bearer {service_key}",
+                      "apikey": service_key,
+                  },
+                  method="POST",
+              )
+              try:
+                  with urllib.request.urlopen(req, timeout=30) as resp:
+                      if 200 <= resp.status < 300:
+                          sent += 1
+                      else:
+                          failed += 1
+              except Exception as exc:
+                  failed += 1
+                  if failed <= 10:
+                      print(f"  error #{failed}: {type(exc).__name__}: {str(exc)[:140]}")
+              if i % 25 == 0 or i == len(rows):
+                  print(f"Progress: {i}/{len(rows)} sent={sent} failed={failed}", flush=True)
+              if i < len(rows) and delay_s > 0:
+                  time.sleep(delay_s)
+
+          print(f"COMPLETE: total={len(rows)} sent={sent} failed={failed}")
+          PYEOF
+          EOF
