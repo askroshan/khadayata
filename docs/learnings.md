@@ -254,3 +254,8 @@ user correction, or operational gotcha must append an entry here (see
 
 
 
+### 2026-12-14 — Admin Masquerade Left User on `/admin?tab=members` Showing Access Denied
+- **Symptom**: When a Global Admin chose "Act as this member" from `/admin?tab=members`, the session switched to the target member while remaining on `/admin?tab=members`, showing "Access Denied (Your current roles: None)" instead of the member's dashboard.
+- **Root cause**: `Admin.tsx` passed `startMasquerade` directly to `MembersTab` without navigating to `/dashboard` on success, and its `!isAnyAdmin || !canAccessAdmin(userRoles)` guard always rendered the Access Denied view even when `masquerade.active` was true.
+- **Guardrail**: Navigate to `/dashboard` (`replace: true`) immediately after `startMasquerade` succeeds in `Admin.tsx`, and redirect any non-admin user (`!isAnyAdmin || !canAccessAdmin(userRoles)`) on `/admin` directly to `/dashboard` instead of rendering Access Denied.
+- **Regression test**: `src/test/admin-masquerade-redirect.test.tsx`.
