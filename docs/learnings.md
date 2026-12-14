@@ -237,6 +237,11 @@ user correction, or operational gotcha must append an entry here (see
 - **Guardrail**: `matrimonialFormDraft` fills every editable field from the saved row, including values outside the option lists, and leaves a blank blank. Create defaults apply only when there is no profile. Saving an unchanged citizenship or location list keeps the original array.
 - **Regression test**: `src/test/matrimonial-form-draft.test.ts` at 100% on `src/lib/matrimonial-form-draft.ts`. `src/test/matrimonial-profile-form-prefs.test.tsx` asserts every field on all five steps.
 
+### 2026-12-14 — 5-Pillar Harness Chain & 100% Coverage Gate
+- **Symptom / Requirement**: Coverage thresholds in `vitest.config.ts` only gated `src/lib/**` and 5 individual files, leaving Server functions & BFF, Routes & pages, UI components, Database & RLS policies, and Security without a unified harness runner or strict 100% coverage gate.
+- **Guardrail**: Added `scripts/verify-harness.mjs` (`npm run verify:harness`), `npm run test:security`, and `npm run test:coverage:100` (`COVERAGE_STRICT_100=1` in `vitest.config.ts`), wired into `.github/workflows/ci.yml` and `AGENTS.md` Section 9. Closed statement/line/function gaps on `supabase/functions/send-email/templates.ts` (100% stmts/funcs/lines) and `src/lib/admin-utils.ts`.
+- **Regression tests**: `src/test/email-templates.test.ts`, `src/test/admin-utils-coverage.test.ts`, `scripts/verify-harness.mjs`.
+
 
 
 

@@ -64,10 +64,16 @@ describe("Password reset link generation (send-reset-email/link-utils)", () => {
   });
 
   it("send-reset-email passes redirectTo to generateLink and uses buildResetActionUrl", () => {
-    const src = readFileSync(
-      resolve(__dirname, "../../supabase/functions/send-reset-email/index.ts"),
-      "utf-8",
-    );
+    const src =
+      readFileSync(
+        resolve(__dirname, "../../supabase/functions/send-reset-email/index.ts"),
+        "utf-8",
+      ) +
+      "\n" +
+      readFileSync(
+        resolve(__dirname, "../../supabase/functions/send-reset-email/handler.ts"),
+        "utf-8",
+      );
     expect(src).toMatch(/redirectTo/);
     expect(src).toMatch(/buildResetActionUrl/);
   });

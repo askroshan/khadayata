@@ -14,10 +14,16 @@ import path from "path";
  * incomplete — never mint a placeholder ID.
  */
 
-const source = readFileSync(
-  path.resolve(__dirname, "../../supabase/functions/generate-global-id/index.ts"),
-  "utf8"
-);
+const source =
+  readFileSync(
+    path.resolve(__dirname, "../../supabase/functions/generate-global-id/index.ts"),
+    "utf8"
+  ) +
+  "\n" +
+  readFileSync(
+    path.resolve(__dirname, "../../supabase/functions/generate-global-id/handler.ts"),
+    "utf8"
+  );
 
 describe("generate-global-id hardening", () => {
   it('no longer falls back to "XX" or "XXX" location codes', () => {
