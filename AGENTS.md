@@ -237,8 +237,12 @@ regular member (plus unverified members).
      - UI components (`src/components/*`)
      - Database & RLS policies (`npm run test:db`, `rls-invariants.test.ts`)
      - Security (`npm run test:security`)
-  5. Relevant Playwright E2E spec in `e2e/` whenever UI flows are added or
-     modified.
+  5. **Mandatory local E2E pre-deployment guardrail**: Before pushing or merging
+     to `main` (triggering production deploy), run `npm run verify:harness`
+     (which executes local Playwright E2E `e2e/account-signup-login.spec.ts`
+     and `e2e/role-authenticated.spec.ts` against local GoTrue/Postgres) plus
+     any relevant E2E spec in `e2e/` for modified UI flows. Never deploy without
+     a passing local E2E run first.
   6. **No-WSOD live render + visual check**: Before signing off or asking the
      user to test on localhost, run `npm run verify:nowsod` (headless Chromium
      asserting visible body text, zero `console.error`/`pageerror`, and

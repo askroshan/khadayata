@@ -78,6 +78,20 @@ const pillars = [
     cmd: "npm",
     args: ["run", "test:security"],
   },
+  ...(!ciOnly
+    ? [
+        {
+          name: "6. Local E2E (signup + role flows)",
+          cmd: "npx",
+          args: [
+            "playwright",
+            "test",
+            "e2e/account-signup-login.spec.ts",
+            "e2e/role-authenticated.spec.ts",
+          ],
+        },
+      ]
+    : []),
   ...(strict100
     ? [
         {

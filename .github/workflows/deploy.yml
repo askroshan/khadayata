@@ -140,6 +140,12 @@ jobs:
             echo "Applying idempotent migration 20261214000001_grant_handle_new_user_to_supabase_auth_admin.sql to ${DB_CONTAINER} as ${DB_USER}"
             docker exec -i "${DB_CONTAINER}" psql -U "${DB_USER}" -d postgres -v ON_ERROR_STOP=1 < /opt/khadayataonline/app/supabase/migrations/20261214000001_grant_handle_new_user_to_supabase_auth_admin.sql
             docker exec "${DB_CONTAINER}" psql -U "${DB_USER}" -d postgres -c "NOTIFY pgrst, 'reload schema';"
+            AUTH_TRIGGER_EXEC=$(docker exec "${DB_CONTAINER}" psql -U "${DB_USER}" -d postgres -tAc "SELECT has_function_privilege('supabase_auth_admin', 'public.handle_new_user()', 'EXECUTE');")
+            echo "supabase_auth_admin can execute public.handle_new_user(): ${AUTH_TRIGGER_EXEC}"
+            if [ "${AUTH_TRIGGER_EXEC}" != "t" ]; then
+              echo "ERROR: supabase_auth_admin lacks EXECUTE on public.handle_new_user() — signups would fail!" >&2
+              exit 1
+            fi
             BAD_HEIGHTS=$(docker exec "${DB_CONTAINER}" psql -U "${DB_USER}" -d postgres -tAc "SELECT count(*) FROM public.matrimonial_profiles WHERE is_deleted = false AND height_cm > 300;")
             echo "Active matrimonial profiles with height_cm > 300: ${BAD_HEIGHTS}"
             if [ "${BAD_HEIGHTS}" -ne 0 ]; then
