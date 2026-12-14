@@ -48,7 +48,7 @@ const ALL_TEMPLATES: EmailTemplate[] = [
   "membership_renewal", "new_message", "contact_form_confirmation",
   "contact_form_admin", "global_id_assigned", "family_invitation_sent",
   "chapter_admin_invite", "member_invitation", "chapter_transfer_history_update",
-  "admin_login_otp", "nri_matrimonial_invite",
+  "admin_login_otp", "nri_matrimonial_invite", "member_activation_reminder",
 ];
 
 const ESCAPED_MARKUP = [
@@ -208,5 +208,24 @@ describe("email templates and site metadata: Contact Us form only (no support em
       name: "Rohan",
     });
     expect(fallbackDefault.html).toContain("You have a new notification from KhadayataOnline.");
+  });
+
+  it("member_activation_reminder includes mentorship, chapters, jobs, 2 vouches, Global ID, and Contact Us form", () => {
+    const { subject, html } = buildEmailHtml("member_activation_reminder", {
+      name: "Priya",
+      global_id: "KHD-USILCHI-26-000042-7",
+      login_url: "https://khadayataonline.com/auth",
+    });
+    expect(subject).toContain("KhadayataOnline");
+    expect(html).toContain("Hi Priya,");
+    expect(html).toContain("Mentorship");
+    expect(html).toContain("Local Chapters");
+    expect(html).toContain("Jobs");
+    expect(html).toContain("2 vouches");
+    expect(html).toContain("KHD-USILCHI-26-000042-7");
+    expect(html).toContain("Khadayata Global ID secured");
+    expect(html).toContain("https://khadayataonline.com/contact");
+    expect(html).toContain("Contact Us form");
+    expect(html.toLowerCase()).not.toContain("support@khadayataonline.com");
   });
 });

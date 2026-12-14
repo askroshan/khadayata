@@ -342,7 +342,8 @@ export type EmailTemplate =
   | "member_invitation"
   | "chapter_transfer_history_update"
   | "admin_login_otp"
-  | "nri_matrimonial_invite";
+  | "nri_matrimonial_invite"
+  | "member_activation_reminder";
 
 export function buildEmailHtml(template: EmailTemplate, vars: Record<string, string>): { subject: string; html: string } {
   const name = vars.name ?? "Member";
@@ -1083,6 +1084,51 @@ export function buildEmailHtml(template: EmailTemplate, vars: Record<string, str
     return {
       subject: "Action Required: Review Your Khadayata NRI Matrimonial Profile — " + COMMUNITY_NAME,
       html: baseTemplate(content, "Your Khadayata NRI Matrimonial profile is ready. Sign in with your temporary password to review and update."),
+    };
+  }
+
+  if (template === "member_activation_reminder") {
+    const loginUrl = vars.login_url ?? WEBSITE + "/auth";
+    const contactUrl = WEBSITE + "/contact";
+    const globalId = (vars.global_id ?? "").trim();
+    const highlights = [
+      ["Contribute to Mentorship", "Share your experience as a mentor or connect with mentors across the community"],
+      ["Join Local Chapters", "Connect with your local Khadayata chapter for events, announcements, and gatherings"],
+      ["Post or Apply to Jobs", "Discover career opportunities or post openings for fellow Khadayata members"],
+      ["Invite Family & Get 2 Vouches", "Invite your family members and receive at least 2 vouches to enable automatic activation of new features"],
+    ];
+    let highlightRows = "";
+    for (let i = 0; i < highlights.length; i++) {
+      highlightRows +=
+        "<tr>" +
+        '<td style="padding:10px 0;vertical-align:top;width:36px;">' +
+        '<div style="width:26px;height:26px;background:' + FOOTER_BG + ';border:1.5px solid ' + ACCENT_LIGHT + ';border-radius:50%;text-align:center;line-height:24px;font-size:12px;font-weight:700;color:' + ACCENT + ';">' + (i + 1) + "</div>" +
+        "</td>" +
+        '<td style="padding:10px 0 10px 10px;vertical-align:top;">' +
+        '<div style="font-size:14px;font-weight:700;color:' + TEXT + ';margin-bottom:2px;">' + highlights[i][0] + "</div>" +
+        '<div style="font-size:13px;color:' + TEXT_FAINT + ';line-height:1.5;">' + highlights[i][1] + "</div>" +
+        "</td>" +
+        "</tr>";
+    }
+    const idRows = globalId
+      ? [{ label: "Your Khadayata Global ID", value: globalId }]
+      : [];
+    const content =
+      h1("Sign In & Activate Your KhadayataOnline Account") +
+      prt(["Hi ", name, { raw: ",<br/><br/>" }, "Thank you for joining ", { raw: "<strong>" + COMMUNITY_NAME + "</strong>" }, "! We noticed you haven't signed in yet, and we'd love to welcome you in so you can make the most of our worldwide Khadayata community."]) +
+      (idRows.length ? infoRows(idRows) : "") +
+      alert("Please keep your unique Khadayata Global ID secured — it is your permanent community identity across all chapters.", "info") +
+      '<table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="background:' + FOOTER_BG + ';border:1px solid ' + BORDER + ';border-radius:8px;padding:16px 20px;margin:0 0 24px;">' +
+      '<tr><td style="padding:4px 0 10px;">' +
+      '<div style="font-size:11px;font-weight:700;color:' + ACCENT + ';text-transform:uppercase;letter-spacing:1.2px;">Ways to Get Started</div>' +
+      "</td></tr>" +
+      '<tr><td><table role="presentation" cellpadding="0" cellspacing="0" width="100%">' + highlightRows + "</table></td></tr>" +
+      "</table>" +
+      btn("Sign In to KhadayataOnline", loginUrl) +
+      prich(["Have an idea or want new features added to the platform? Please submit your request anytime via our ", { raw: '<a href="' + contactUrl + '" style="color:' + ACCENT + ';text-decoration:underline;">Contact Us form</a>.' }], "font-size:13px;color:" + TEXT_FAINT + ";margin-top:16px;");
+    return {
+      subject: "Sign In to KhadayataOnline — Activate Your Account & Global ID",
+      html: baseTemplate(content, "Sign in to contribute to mentorship, join local chapters, explore jobs, invite family for 2 vouches, and keep your Khadayata Global ID secured."),
     };
   }
 
