@@ -186,4 +186,27 @@ describe("email templates and site metadata: Contact Us form only (no support em
       expect(content, `${relPath} must not contain support@ email`).not.toMatch(/support@khaday(?:a)?taonline\.com/);
     }
   });
+
+  it("renders quoted message blocks safely and handles unknown template fallback", () => {
+    const quoted = buildEmailHtml("matrimonial_interest", {
+      name: "Priya",
+      from_name: "Aarav",
+      message: "Hello <script>alert(1)</script> family!",
+    });
+    expect(quoted.html).toContain("&ldquo;Hello &lt;script&gt;alert(1)&lt;/script&gt; family!&rdquo;");
+    expect(quoted.html).not.toContain("<script>");
+
+    const fallback = buildEmailHtml("unknown_template_slug" as EmailTemplate, {
+      name: "Rohan",
+      message: "Custom fallback notice",
+    });
+    expect(fallback.subject).toContain("Notification from");
+    expect(fallback.html).toContain("Custom fallback notice");
+    expect(fallback.html).toContain("View Dashboard");
+
+    const fallbackDefault = buildEmailHtml("unknown_template_slug" as EmailTemplate, {
+      name: "Rohan",
+    });
+    expect(fallbackDefault.html).toContain("You have a new notification from KhadayataOnline.");
+  });
 });

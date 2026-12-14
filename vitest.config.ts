@@ -19,7 +19,11 @@ export default defineConfig({
       reportsDirectory: "./coverage",
       // Still emit reports when a live-Kong suite flakes so integrators can read honest %.
       reportOnFailure: true,
-      include: ["src/**/*.{ts,tsx}", "supabase/functions/masquerade/policy.ts"],
+      include: [
+        "src/**/*.{ts,tsx}",
+        "supabase/functions/masquerade/policy.ts",
+        "supabase/functions/send-email/templates.ts",
+      ],
       exclude: [
         "src/test/**",
         "src/integrations/supabase/types.ts",
@@ -66,6 +70,42 @@ export default defineConfig({
           functions: 100,
           branches: 100,
         },
+        ...(process.env.COVERAGE_STRICT_100 === "1"
+          ? {
+              // 5-pillar 100% harness gate (Server functions & BFF, Routes & pages,
+              // UI components, Security libs; DB & RLS verified via npm run test:db).
+              "supabase/functions/**/*.ts": {
+                statements: 100,
+                lines: 100,
+                functions: 100,
+                branches: 100,
+              },
+              "src/pages/**/*.{ts,tsx}": {
+                statements: 100,
+                lines: 100,
+                functions: 100,
+                branches: 100,
+              },
+              "src/components/**/*.{ts,tsx}": {
+                statements: 100,
+                lines: 100,
+                functions: 100,
+                branches: 100,
+              },
+              "src/lib/admin-utils.ts": {
+                statements: 100,
+                lines: 100,
+                functions: 100,
+                branches: 100,
+              },
+              "src/lib/file-validation.ts": {
+                statements: 100,
+                lines: 100,
+                functions: 100,
+                branches: 100,
+              },
+            }
+          : {}),
       },
     },
   },

@@ -231,13 +231,19 @@ regular member (plus unverified members).
   1. `npm run typecheck` (`tsc --noEmit`)
   2. `npm run build`
   3. `npx vitest run` (with a failing-then-passing regression test for bugs)
-  4. Relevant Playwright E2E spec in `e2e/` whenever UI flows are added or
+  4. **5-pillar harness chain**: `npm run verify:harness` (and `npm run test:coverage:100` for 100% V8 coverage enforcement) covering:
+     - Server functions & BFF (`supabase/functions/*`)
+     - Routes & pages (`src/pages/*`, `navigation-integrity`, `route-guards`, `role-tab-matrix`)
+     - UI components (`src/components/*`)
+     - Database & RLS policies (`npm run test:db`, `rls-invariants.test.ts`)
+     - Security (`npm run test:security`)
+  5. Relevant Playwright E2E spec in `e2e/` whenever UI flows are added or
      modified.
-  5. **No-WSOD live render + visual check**: Before signing off or asking the
+  6. **No-WSOD live render + visual check**: Before signing off or asking the
      user to test on localhost, run `npm run verify:nowsod` (headless Chromium
      asserting visible body text, zero `console.error`/`pageerror`, and
      screenshots in `.tmp/nowsod/` for visual inspection).
-  6. **Pre-signoff code review**: Review the `git diff` (or delegate to the
+  7. **Pre-signoff code review**: Review the `git diff` (or delegate to the
      `code-reviewer` subagent) for duplicate imports, design patterns, RLS/auth
      correctness, and best practices before signing off.
 - **Workspace skills (`.gemini/skills/`)**: Read relevant workspace skills
