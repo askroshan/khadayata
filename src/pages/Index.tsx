@@ -3,7 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import {
   Globe, Users, Shield, BookOpen, Building2, Briefcase,
-  ArrowRight, Heart, Calendar, MapPin, Search, Star,
+  ArrowRight, Heart, Calendar, MapPin, Search,
   ChevronRight, Newspaper, Music, Sparkles,
 } from "lucide-react";
 import { useTotalMemberCount, useTotalChapterCount, useTotalBusinessCount, useTotalCountryCount } from "@/hooks/useChapter";
@@ -59,12 +59,6 @@ const EVENTS = [
   { title: "Community Meetup", type: "Social", date: "Nov 2", location: "Houston, TX", typeColor: ACCENT.green, textColor: TEXT_ACCENT.green },
   { title: "Kotyark Temple Puja", type: "Religious", date: "Oct 21", location: "Vadodara", typeColor: ACCENT.blue, textColor: TEXT_ACCENT.blue },
   { title: "Youth Networking", type: "Professional", date: "Nov 10", location: "London, UK", typeColor: ACCENT.pink, textColor: TEXT_ACCENT.pink },
-];
-
-const TESTIMONIALS = [
-  { name: "Rajesh Khadayata", chapter: "Ahmedabad Chapter", text: "Reconnected with relatives I hadn't spoken to in decades. The directory is simply incredible.", stars: 5 },
-  { name: "Priya Shah", chapter: "Houston Chapter", text: "The matrimonial feature is safe and verified — found a wonderful match through proper community introductions.", stars: 5 },
-  { name: "Amit Khadayata", chapter: "Mumbai Chapter", text: "As a business owner, the directory brought me clients from within our own community. Incredible platform!", stars: 5 },
 ];
 
 const BUSINESS_CATS = ["Restaurants", "Doctors", "Lawyers", "Consultants", "Real Estate", "Retail"];
@@ -741,43 +735,6 @@ export default function Index() {
                 </Reveal>
               );
             })}
-          </div>
-        </div>
-      </section>
-
-      {/* ─── TESTIMONIALS ─── */}
-      <section style={{ background: "#FDEBD0", padding: "80px 24px" }}>
-        <div style={{ maxWidth: 1280, margin: "0 auto" }}>
-          <Reveal style={{ textAlign: "center", marginBottom: 48 }}>
-            <p style={{ fontSize: 12, fontWeight: 700, letterSpacing: "0.1em", color: TEXT_ACCENT.pink, textTransform: "uppercase", marginBottom: 10 }}>Community Love</p>
-            <h2 style={{ fontSize: "clamp(1.8rem,3vw,2.4rem)", fontWeight: 800, margin: 0, color: "#2E2E2E" }}>Loved by Our Members</h2>
-          </Reveal>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(280px,1fr))", gap: 24 }}>
-            {TESTIMONIALS.map((t, i) => (
-              <Reveal key={i} delay={i * 0.1}>
-                <div style={{
-                  background: "#fff", borderRadius: 24, padding: "28px",
-                  boxShadow: "0 4px 20px rgba(46,46,46,0.07)", border: "1px solid rgba(232,163,23,0.2)",
-                  transition: "transform .2s, box-shadow .2s",
-                }}
-                  onMouseEnter={e => { e.currentTarget.style.transform = "translateY(-6px)"; e.currentTarget.style.boxShadow = "0 18px 44px rgba(46,46,46,0.14)"; }}
-                  onMouseLeave={e => { e.currentTarget.style.transform = "translateY(0)"; e.currentTarget.style.boxShadow = "0 4px 20px rgba(46,46,46,0.07)"; }}>
-                  <div style={{ display: "flex", gap: 3, marginBottom: 16 }}>
-                    {[1,2,3,4,5].map(s => <Star key={s} size={15} style={{ fill: "#F4B400", color: "#F4B400" }} />)}
-                  </div>
-                  <p style={{ fontSize: 15, color: "rgba(46,46,46,0.75)", lineHeight: 1.65, fontStyle: "italic", margin: 0 }}>"{t.text}"</p>
-                  <div style={{ display: "flex", alignItems: "center", gap: 14, marginTop: 22, paddingTop: 18, borderTop: "1px solid rgba(232,163,23,0.2)" }}>
-                    <div style={{ width: 44, height: 44, borderRadius: "50%", background: "linear-gradient(135deg,#F39C12,#E91E63)", display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontWeight: 700, fontSize: 16 }}>
-                      {t.name.charAt(0)}
-                    </div>
-                    <div>
-                      <p style={{ fontWeight: 700, fontSize: 14, margin: 0, color: "#2E2E2E" }}>{t.name}</p>
-                      <p style={{ fontSize: 12, color: "rgba(46,46,46,0.7)", margin: "3px 0 0" }}>{t.chapter}</p>
-                    </div>
-                  </div>
-                </div>
-              </Reveal>
-            ))}
           </div>
         </div>
       </section>

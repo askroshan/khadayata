@@ -242,6 +242,12 @@ user correction, or operational gotcha must append an entry here (see
 - **Guardrail**: Added `scripts/verify-harness.mjs` (`npm run verify:harness`), `npm run test:security`, and `npm run test:coverage:100` (`COVERAGE_STRICT_100=1` in `vitest.config.ts`), wired into `.github/workflows/ci.yml` and `AGENTS.md` Section 9. Closed statement/line/function gaps on `supabase/functions/send-email/templates.ts` (100% stmts/funcs/lines) and `src/lib/admin-utils.ts`.
 - **Regression tests**: `src/test/email-templates.test.ts`, `src/test/admin-utils-coverage.test.ts`, `scripts/verify-harness.mjs`.
 
+### 2026-12-14 — Zero Signups Since Dec 2 (`REVOKE ALL` Revoked `supabase_auth_admin` on `handle_new_user()`)
+- **Symptom**: No new members were able to sign up on production after Dec 2–3, 2026.
+- **Root cause**: Migrations `20261202000001_single_source_of_truth_member_names.sql` and `20261210000001_archive_and_delete_own_matrimonial_profile.sql` ran `REVOKE ALL ON FUNCTION public.handle_new_user() FROM PUBLIC` without re-granting `EXECUTE` to `supabase_auth_admin` (GoTrue's non-superuser DB role). Because `on_auth_user_created` fires `AFTER INSERT ON auth.users FOR EACH ROW EXECUTE FUNCTION public.handle_new_user()`, GoTrue failed every new signup with `permission denied for function handle_new_user`.
+- **Guardrail**: Whenever a migration recreates or revokes `PUBLIC` on `public.handle_new_user()`, always run `GRANT EXECUTE ON FUNCTION public.handle_new_user() TO supabase_auth_admin;` (while keeping `anon` and `authenticated` revoked). Fixed in `supabase/migrations/20261214000001_grant_handle_new_user_to_supabase_auth_admin.sql` and wired into `.github/workflows/deploy.yml`.
+- **Regression test**: `src/test/local-db/auth-signup-trigger.test.ts`.
+
 
 
 
