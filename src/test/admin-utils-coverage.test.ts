@@ -1,11 +1,14 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import {
+  buildAdminUrl,
   buildCsvContent,
   exportFilteredCsv,
+  filterMembers,
   firstAccessibleAdminTab,
   formatLastLogin,
   getEditDisabledReason,
   getLevelChangeDisabledReason,
+  resolveAdminTab,
   sortMembers,
   type AdminMember,
   type UserRoles,
@@ -128,9 +131,98 @@ describe("admin-utils full coverage", () => {
       { id: "a", created_at: "2026-01-01T00:00:00Z" },
       { id: "b", created_at: "2026-01-01T00:00:00Z" },
       { id: "c", created_at: null },
-      { id: "d", created_at: null },
+      { id: "d", created_at: "not-a-date" },
     ];
     const sorted = sortMembers(equal, "created_at", "asc");
     expect(sorted.map((x) => x.id).slice(2)).toEqual(["c", "d"]);
+
+    const signInMembers = [
+      { id: "x", created_at: "2026-01-01T00:00:00Z" },
+      { id: "y", created_at: "2026-01-02T00:00:00Z" },
+      { id: "z", created_at: "2026-01-03T00:00:00Z" },
+    ];
+    const lastSignIns = {
+      x: null,
+      y: "2026-02-01T00:00:00Z",
+      z: "2026-03-01T00:00:00Z",
+    };
+    expect(sortMembers(signInMembers, "last_sign_in_at", "desc", lastSignIns).map((m) => m.id)).toEqual([
+      "z",
+      "y",
+      "x",
+    ]);
+    expect(sortMembers(signInMembers, "last_sign_in_at", "asc", lastSignIns).map((m) => m.id)).toEqual([
+      "y",
+      "z",
+      "x",
+    ]);
+  });
+
+  it("resolveAdminTab handles null, aliases, valid tabs, and unknown tabs", () => {
+    expect(resolveAdminTab(null)).toBe("stats");
+    expect(resolveAdminTab("")).toBe("stats");
+    expect(resolveAdminTab("publisher")).toBe("news-publisher");
+    expect(resolveAdminTab("tags")).toBe("tag-requests");
+    expect(resolveAdminTab("keywords")).toBe("banned-keywords");
+    expect(resolveAdminTab("members")).toBe("members");
+    expect(resolveAdminTab("nonexistent-tab")).toBe("stats");
+  });
+
+  it("buildAdminUrl builds URLs with and without extra params", () => {
+    expect(buildAdminUrl("members")).toBe("/admin?tab=members");
+    expect(buildAdminUrl("members", { search: "shah", empty: "" })).toBe("/admin?tab=members&search=shah");
+  });
+
+  it("filterMembers covers search, level, status, and date filters", () => {
+    const members: AdminMember[] = [
+      {
+        id: "m1",
+        user_id: "u1",
+        first_name: "Aarav",
+        last_name: "Shah",
+        chapter_id: "ch-1",
+        verification_level: 2,
+        onboarding_completed: true,
+        created_at: "2026-01-15T10:00:00Z",
+        chapters: { name: "Chicago" },
+      },
+      {
+        id: "m2",
+        user_id: "u2",
+        first_name: "Priya",
+        last_name: "Patel",
+        chapter_id: null,
+        verification_level: 0,
+        onboarding_completed: false,
+        created_at: "2026-03-20T10:00:00Z",
+        chapters: null,
+      },
+      {
+        id: "m3",
+        user_id: "u3",
+        first_name: "Dev",
+        last_name: "Mehta",
+        chapter_id: "ch-2",
+        verification_level: 1,
+        onboarding_completed: true,
+        created_at: undefined,
+        chapters: { name: "Houston" },
+      },
+    ];
+    const statuses = {
+      m1: { suspended: true, blocked: false },
+      m2: { suspended: false, blocked: true },
+    };
+
+    expect(filterMembers(members, "", "all", "all", "", "")).toHaveLength(3);
+    expect(filterMembers(members, "aarav", "all", "all", "", "")).toHaveLength(1);
+    expect(filterMembers(members, "houston", "all", "all", "", "")).toHaveLength(1);
+    expect(filterMembers(members, "", "2", "all", "", "")).toHaveLength(1);
+    expect(filterMembers(members, "", "", "complete", "", "")).toHaveLength(2);
+    expect(filterMembers(members, "", "", "pending", "", "")).toHaveLength(1);
+    expect(filterMembers(members, "", "", "suspended", "", "", statuses).map((m) => m.id)).toEqual(["m1"]);
+    expect(filterMembers(members, "", "", "blocked", "", "", statuses).map((m) => m.id)).toEqual(["m2"]);
+    expect(filterMembers(members, "", "", "all", "2026-02-01", "").map((m) => m.id)).toEqual(["m2"]);
+    expect(filterMembers(members, "", "", "all", "", "2026-02-01").map((m) => m.id)).toEqual(["m1"]);
   });
 });

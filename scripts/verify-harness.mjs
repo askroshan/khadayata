@@ -17,16 +17,20 @@ const strict100 = args.has("--strict-100");
 
 const pillars = [
   {
-    name: "1. Server functions & BFF",
+    name: "1. Server functions & BFF (100% V8 handler coverage)",
     cmd: "npx",
     args: [
       "vitest",
       "run",
+      "src/test/edge-functions",
       "src/test/edge-functions-contracts.test.ts",
       "src/test/masquerade-policy.test.ts",
       "src/test/email-templates.test.ts",
       "src/test/email-provider.test.ts",
       "src/test/admin-otp.test.ts",
+      "--coverage.enabled",
+      "--coverage.include=supabase/functions/**/handler.ts",
+      "--coverage.include=supabase/functions/masquerade/policy.ts",
     ],
   },
   {

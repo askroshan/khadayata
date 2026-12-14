@@ -21,6 +21,7 @@ export default defineConfig({
       reportOnFailure: true,
       include: [
         "src/**/*.{ts,tsx}",
+        "supabase/functions/**/handler.ts",
         "supabase/functions/masquerade/policy.ts",
         "supabase/functions/send-email/templates.ts",
       ],
@@ -65,6 +66,12 @@ export default defineConfig({
           branches: 100,
         },
         "supabase/functions/masquerade/policy.ts": {
+          statements: 100,
+          lines: 100,
+          functions: 100,
+          branches: 100,
+        },
+        "supabase/functions/**/handler.ts": {
           statements: 100,
           lines: 100,
           functions: 100,

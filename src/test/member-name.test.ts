@@ -247,8 +247,14 @@ describe("Single source of truth architecture contracts", () => {
   const root = resolve(__dirname, "../..");
 
   it("bulk-invite and invite-member use name-utils and never hardcode Member into DB/auth writes", () => {
-    const bulkSrc = readFileSync(resolve(root, "supabase/functions/bulk-invite/index.ts"), "utf8");
-    const inviteSrc = readFileSync(resolve(root, "supabase/functions/invite-member/index.ts"), "utf8");
+    const bulkSrc =
+      readFileSync(resolve(root, "supabase/functions/bulk-invite/index.ts"), "utf8") +
+      "\n" +
+      readFileSync(resolve(root, "supabase/functions/bulk-invite/handler.ts"), "utf8");
+    const inviteSrc =
+      readFileSync(resolve(root, "supabase/functions/invite-member/index.ts"), "utf8") +
+      "\n" +
+      readFileSync(resolve(root, "supabase/functions/invite-member/handler.ts"), "utf8");
 
     expect(bulkSrc).toContain("./name-utils.ts");
     expect(bulkSrc).not.toMatch(/last_name:\s*["']Member["']/);
