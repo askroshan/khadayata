@@ -90,12 +90,13 @@ describe("Admin / signed-in page mounts with real role sessions", () => {
     );
   });
 
-  it("Regular member is denied Admin", async () => {
+  it("Regular member is redirected away from Admin", async () => {
     await signIn(E2E_ACCOUNTS.member.email);
     renderApp(<Admin />, { route: "/admin" });
     await waitFor(
       () => {
-        expect(document.body.textContent).toMatch(/Access Denied/i);
+        expect(document.body.textContent).not.toMatch(/Loading\.\.\./i);
+        expect(document.body.textContent).not.toMatch(/Admin Dashboard/i);
       },
       { timeout: 25_000 },
     );

@@ -1,4 +1,4 @@
-import { Link, Navigate, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { useRoles, usePermissions } from "@/hooks/useRoles";
 import { supabase } from "@/integrations/supabase/client";
@@ -16,7 +16,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { Shield, TriangleAlert as AlertTriangle, Flag, LayoutDashboard, Building2, Calendar, DollarSign, Newspaper, ChartBar as BarChart2, ChevronDown, Users, BookOpen, Zap, Trash2 } from "lucide-react";
+import { Shield, Flag, LayoutDashboard, Building2, Calendar, DollarSign, Newspaper, ChartBar as BarChart2, ChevronDown, Users, BookOpen, Zap, Trash2 } from "lucide-react";
 import AdminStats from "@/components/admin/AdminStats";
 import MembersTab from "@/components/admin/MembersTab";
 import RolesTab from "@/components/admin/RolesTab";
@@ -56,7 +56,16 @@ export default function Admin() {
     isModerator,
   } = useRoles();
   const { canVerifyMembers, canInviteMembers } = usePermissions();
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+
+  const handleMasquerade = async (targetUserId: string, targetLabel: string) => {
+    const result = await startMasquerade(targetUserId, targetLabel);
+    if (!result.error) {
+      navigate("/dashboard", { replace: true });
+    }
+    return result;
+  };
 
   const userRoles: UserRoles = {
     isGlobalAdmin,
@@ -150,23 +159,7 @@ export default function Admin() {
   if (!user) return <Navigate to="/auth" replace />;
 
   if (!isAnyAdmin || !canAccessAdmin(userRoles)) {
-    return (
-      <AppLayout title="Admin">
-        <div className="flex flex-col items-center justify-center min-h-[60vh] p-6">
-          <div className="w-16 h-16 rounded-full bg-destructive/10 flex items-center justify-center mb-4">
-            <AlertTriangle className="w-8 h-8 text-destructive" />
-          </div>
-          <h1 className="text-2xl font-display font-bold text-center">Access Denied</h1>
-          <p className="text-muted-foreground text-center mt-2 max-w-md">
-            You don't have permission to access the Admin Dashboard.
-            Contact a Global Admin if you believe this is an error.
-          </p>
-          <div className="mt-4 p-3 rounded-lg bg-muted/50 text-sm text-muted-foreground">
-            Your current roles: {roles.length > 0 ? roles.join(", ") : "None"}
-          </div>
-        </div>
-      </AppLayout>
-    );
+    return <Navigate to="/dashboard" replace />;
   }
 
   // Dedicated moderation surface lives at /moderation
@@ -325,7 +318,7 @@ export default function Admin() {
                 canSendReminders={isGlobalAdmin || isChapterAdmin}
                 isGlobalAdmin={isGlobalAdmin}
                 masqueradeActive={masquerade.active}
-                onMasquerade={isGlobalAdmin ? startMasquerade : undefined}
+                onMasquerade={isGlobalAdmin ? handleMasquerade : undefined}
               />
             </TabsContent>
           )}

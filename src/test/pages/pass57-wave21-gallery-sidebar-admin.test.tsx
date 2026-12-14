@@ -368,7 +368,7 @@ describe("Pass 57 — Wave 21: Admin uncovered branches", () => {
     expect((await screen.findAllByText("Ahmedabad")).length).toBeGreaterThan(0);
   });
 
-  it("covers Access Denied with non-empty non-admin roles list", async () => {
+  it("redirects non-admin roles away from Admin to /dashboard", async () => {
     vi.spyOn(supabase, "from").mockImplementation((table: string) => {
       if (table === "members") {
         return makeChain({
@@ -393,7 +393,10 @@ describe("Pass 57 — Wave 21: Admin uncovered branches", () => {
     });
 
     renderApp(<Admin />, { route: "/admin" });
-    expect(await screen.findByText(/Access Denied/i)).toBeTruthy();
-    expect(await screen.findByText(/Your current roles: Volunteer/i)).toBeTruthy();
+    await waitFor(() => {
+      expect(screen.queryByText(/Loading\.\.\./i)).toBeNull();
+      expect(screen.queryByText(/Admin Dashboard/i)).toBeNull();
+      expect(screen.queryByText(/Access Denied/i)).toBeNull();
+    });
   });
 });
