@@ -52,6 +52,18 @@ jobs:
             exit 1
           fi
 
+          # Prefer local Kong endpoint on VPS to avoid Cloudflare WAF 403 on Python-urllib
+          KONG_CONTAINER=$(docker ps --format '{{.Names}}' | grep -E 'supabase[-_]?kong' | head -n 1 || true)
+          KONG_LOCAL_URL=""
+          if [ -n "${KONG_CONTAINER}" ]; then
+            KONG_PORT=$(docker port "${KONG_CONTAINER}" 8000/tcp 2>/dev/null | head -n 1 | awk -F: '{print $NF}' || true)
+            if [ -n "${KONG_PORT}" ]; then
+              KONG_LOCAL_URL="http://127.0.0.1:${KONG_PORT}"
+            fi
+          fi
+          TARGET_BASE_URL="${KONG_LOCAL_URL:-${VITE_SUPABASE_URL}}"
+          echo "Dispatch target base URL: ${KONG_LOCAL_URL:+local-kong (127.0.0.1:${KONG_PORT})}${KONG_LOCAL_URL:-public-url}"
+
           DB_USER=$(docker exec "${DB_CONTAINER}" psql -U supabase_admin -d postgres -tAc "SELECT current_user;" 2>/dev/null || echo "postgres")
 
           ROWS_JSON=$(docker exec "${DB_CONTAINER}" psql -U "${DB_USER}" -d postgres -tAc "
@@ -78,14 +90,14 @@ jobs:
             ) t;
           ")
 
-          export ROWS_JSON SERVICE_ROLE_KEY DO_SEND DELAY_MS VITE_SUPABASE_URL
+          export ROWS_JSON SERVICE_ROLE_KEY DO_SEND DELAY_MS TARGET_BASE_URL
           python3 - <<'PYEOF'
-          import json, os, time, urllib.request, urllib.error
+          import json, os, sys, time, urllib.request, urllib.error
 
           rows = json.loads(os.environ["ROWS_JSON"])
           do_send = os.environ.get("DO_SEND") == "true"
           delay_s = max(0.0, float(os.environ.get("DELAY_MS", "1200")) / 1000.0)
-          base_url = os.environ["VITE_SUPABASE_URL"].rstrip("/")
+          base_url = os.environ["TARGET_BASE_URL"].rstrip("/")
           service_key = os.environ["SERVICE_ROLE_KEY"]
           stubs = {"", "member", "pending", "verification"}
 
@@ -102,6 +114,7 @@ jobs:
 
           sent = 0
           failed = 0
+          consecutive_failures = 0
           for i, r in enumerate(rows, 1):
               name = r["raw_first_name"].strip()
               if name.lower() in stubs:
@@ -122,6 +135,7 @@ jobs:
                       "Content-Type": "application/json",
                       "Authorization": f"Bearer {service_key}",
                       "apikey": service_key,
+                      "User-Agent": "KhadayataOnline-Reminder-Dispatcher/1.0",
                   },
                   method="POST",
               )
@@ -129,17 +143,35 @@ jobs:
                   with urllib.request.urlopen(req, timeout=30) as resp:
                       if 200 <= resp.status < 300:
                           sent += 1
+                          consecutive_failures = 0
                       else:
                           failed += 1
+                          consecutive_failures += 1
+              except urllib.error.HTTPError as exc:
+                  failed += 1
+                  consecutive_failures += 1
+                  body = ""
+                  try:
+                      body = exc.read().decode("utf-8", errors="replace")[:200]
+                  except Exception:
+                      pass
+                  if failed <= 10:
+                      print(f"  error #{failed}: HTTP {exc.code}: {body}", flush=True)
               except Exception as exc:
                   failed += 1
+                  consecutive_failures += 1
                   if failed <= 10:
-                      print(f"  error #{failed}: {type(exc).__name__}: {str(exc)[:140]}")
+                      print(f"  error #{failed}: {type(exc).__name__}: {str(exc)[:140]}", flush=True)
+              if sent == 0 and consecutive_failures >= 5:
+                  print("ABORTING: first 5 sends failed consecutively.", flush=True)
+                  sys.exit(1)
               if i % 25 == 0 or i == len(rows):
                   print(f"Progress: {i}/{len(rows)} sent={sent} failed={failed}", flush=True)
               if i < len(rows) and delay_s > 0:
                   time.sleep(delay_s)
 
           print(f"COMPLETE: total={len(rows)} sent={sent} failed={failed}")
+          if len(rows) > 0 and sent == 0:
+              sys.exit(1)
           PYEOF
           EOF
