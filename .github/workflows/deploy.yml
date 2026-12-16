@@ -5,6 +5,10 @@ on:
     branches: [main]
   workflow_dispatch:
 
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
@@ -76,39 +80,55 @@ jobs:
           docker run -d --name khadayataonline-web --restart unless-stopped -p 127.0.0.1:11900:80 khadayataonline-web:latest
 
           # 2. Sync Edge Functions and ACUMBAMAIL_AUTH_TOKEN to self-hosted Supabase container
-          FN_CONTAINER=$(docker ps --format '{{.Names}}' | grep -E 'edge[-_]?functions|supabase.*functions' | head -n 1 || true)
+          FN_CONTAINER=$(docker ps -a --format '{{.Names}}' | grep -E 'edge[-_]?functions|supabase.*functions' | head -n 1 || true)
           if [ -n "${FN_CONTAINER}" ]; then
             echo "Found self-hosted Supabase functions container: ${FN_CONTAINER}"
             FN_MOUNT=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/home/deno/functions"}}{{.Source}}{{end}}{{end}}' "${FN_CONTAINER}" || true)
-            if [ -n "${FN_MOUNT}" ] && [ -d "${FN_MOUNT}" ]; then
-              echo "Syncing edge functions to ${FN_MOUNT}"
-              rsync -az --exclude='main' --exclude='.env' /opt/khadayataonline/app/supabase/functions/ "${FN_MOUNT}/"
-            fi
             COMPOSE_DIR=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' "${FN_CONTAINER}" || true)
             COMPOSE_SVC=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}}' "${FN_CONTAINER}" || true)
-            if [ -n "${COMPOSE_DIR}" ] && [ -f "${COMPOSE_DIR}/.env" ] && [ -n "${ACUMBAMAIL_AUTH_TOKEN}" ]; then
-              if grep -q '^ACUMBAMAIL_AUTH_TOKEN=' "${COMPOSE_DIR}/.env"; then
-                sed -i "s|^ACUMBAMAIL_AUTH_TOKEN=.*|ACUMBAMAIL_AUTH_TOKEN=${ACUMBAMAIL_AUTH_TOKEN}|" "${COMPOSE_DIR}/.env"
-              else
-                printf '\nACUMBAMAIL_AUTH_TOKEN=%s\n' "${ACUMBAMAIL_AUTH_TOKEN}" >> "${COMPOSE_DIR}/.env"
-              fi
+          else
+            COMPOSE_DIR="/opt/khadayataonline/supabase"
+            COMPOSE_SVC="functions"
+            FN_MOUNT="${COMPOSE_DIR}/volumes/functions"
+          fi
+          if [ -n "${FN_MOUNT}" ] && [ -d "${FN_MOUNT}" ]; then
+            echo "Syncing edge functions to ${FN_MOUNT}"
+            rsync -az --exclude='main' --exclude='.env' /opt/khadayataonline/app/supabase/functions/ "${FN_MOUNT}/"
+          fi
+          if [ -n "${COMPOSE_DIR}" ] && [ -f "${COMPOSE_DIR}/.env" ] && [ -n "${ACUMBAMAIL_AUTH_TOKEN}" ]; then
+            if grep -q '^ACUMBAMAIL_AUTH_TOKEN=' "${COMPOSE_DIR}/.env"; then
+              sed -i "s|^ACUMBAMAIL_AUTH_TOKEN=.*|ACUMBAMAIL_AUTH_TOKEN=${ACUMBAMAIL_AUTH_TOKEN}|" "${COMPOSE_DIR}/.env"
+            else
+              printf '\nACUMBAMAIL_AUTH_TOKEN=%s\n' "${ACUMBAMAIL_AUTH_TOKEN}" >> "${COMPOSE_DIR}/.env"
+            fi
+            if [ -n "${FN_CONTAINER}" ]; then
               echo "=== Recent supabase-edge-functions logs BEFORE recreate ==="
               docker logs --tail 40 "${FN_CONTAINER}" 2>&1 || true
-              if [ -n "${COMPOSE_SVC}" ]; then
-                printf 'services:\n  %s:\n    environment:\n      - ACUMBAMAIL_AUTH_TOKEN=%s\n      - EMAILIT_API_KEY=%s\n' "${COMPOSE_SVC}" "${ACUMBAMAIL_AUTH_TOKEN}" "${EMAILIT_API_KEY}" > "${COMPOSE_DIR}/docker-compose.override.yml"
-                (cd "${COMPOSE_DIR}" && docker compose -f docker-compose.yml -f docker-compose.override.yml up -d --force-recreate "${COMPOSE_SVC}")
-              else
-                docker restart "${FN_CONTAINER}"
-              fi
-              HAS_TOKEN=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "${FN_CONTAINER}" | grep -c '^ACUMBAMAIL_AUTH_TOKEN=.' || true)
-              echo "ACUMBAMAIL_AUTH_TOKEN present in container: ${HAS_TOKEN}"
-              if [ "${HAS_TOKEN}" -eq 0 ]; then
-                echo "ERROR: ACUMBAMAIL_AUTH_TOKEN was not injected into ${FN_CONTAINER}" >&2
-                exit 1
-              fi
-            else
+            fi
+            # Remove any stale/stopped edge-functions containers from interrupted deploys
+            for stale in $(docker ps -a --format '{{.Names}}' | grep -E 'edge[-_]?functions' || true); do
+              docker rm -f "${stale}" 2>/dev/null || true
+            done
+            if [ -n "${COMPOSE_SVC}" ]; then
+              printf 'services:\n  %s:\n    environment:\n      - ACUMBAMAIL_AUTH_TOKEN=%s\n      - EMAILIT_API_KEY=%s\n' "${COMPOSE_SVC}" "${ACUMBAMAIL_AUTH_TOKEN}" "${EMAILIT_API_KEY}" > "${COMPOSE_DIR}/docker-compose.override.yml"
+              (cd "${COMPOSE_DIR}" && docker compose -f docker-compose.yml -f docker-compose.override.yml up -d --force-recreate "${COMPOSE_SVC}")
+            elif [ -n "${FN_CONTAINER}" ]; then
               docker restart "${FN_CONTAINER}"
             fi
+            ACTIVE_FN=$(docker ps --format '{{.Names}}' | grep -E 'edge[-_]?functions|supabase.*functions' | head -n 1 || true)
+            if [ -z "${ACTIVE_FN}" ]; then
+              echo "ERROR: supabase-edge-functions container is not running after recreate" >&2
+              exit 1
+            fi
+            HAS_TOKEN=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "${ACTIVE_FN}" | grep -c '^ACUMBAMAIL_AUTH_TOKEN=.' || true)
+            HAS_EMAILIT=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "${ACTIVE_FN}" | grep -c '^EMAILIT_API_KEY=.' || true)
+            echo "ACUMBAMAIL_AUTH_TOKEN present in ${ACTIVE_FN}: ${HAS_TOKEN}, EMAILIT_API_KEY present: ${HAS_EMAILIT}"
+            if [ "${HAS_TOKEN}" -eq 0 ]; then
+              echo "ERROR: ACUMBAMAIL_AUTH_TOKEN was not injected into ${ACTIVE_FN}" >&2
+              exit 1
+            fi
+          elif [ -n "${FN_CONTAINER}" ]; then
+            docker restart "${FN_CONTAINER}"
           else
             echo "Warning: No self-hosted Supabase functions container found on VPS"
           fi
