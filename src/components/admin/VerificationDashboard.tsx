@@ -13,7 +13,9 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, Dialog
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { useState } from "react";
 import { useToast } from "@/hooks/use-toast";
+import { format } from "date-fns";
 import { formatMemberName, hasRealMemberName } from "@/lib/member-name";
+import { formatLastLogin } from "@/lib/admin-utils";
 
 interface VerificationDashboardProps {
   myChapterId: string | null;
@@ -40,7 +42,7 @@ export default function VerificationDashboard({
     queryFn: async () => {
       let q = supabase
         .from("members")
-        .select("id, first_name, last_name, verification_level, chapter_id")
+        .select("id, first_name, last_name, verification_level, chapter_id, created_at")
         .eq("onboarding_completed", false)
         .order("created_at", { ascending: false })
         .limit(50);
@@ -59,6 +61,20 @@ export default function VerificationDashboard({
       const map: Record<string, { email: string; email_confirmed_at: string | null }> = {};
       (data ?? []).forEach((r: { member_id: string; email: string; email_confirmed_at: string | null }) => {
         map[r.member_id] = { email: r.email, email_confirmed_at: r.email_confirmed_at };
+      });
+      return map;
+    },
+    enabled: isGlobalAdmin,
+  });
+
+  const { data: pendingMemberLastSignIns, isSuccess: lastSignInsLoaded } = useQuery({
+    queryKey: ["vd-pending-member-last-sign-in"],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc("get_member_last_sign_in");
+      if (error) throw error;
+      const map: Record<string, string | null> = {};
+      (data ?? []).forEach((r: { member_id: string; last_sign_in_at: string | null }) => {
+        map[r.member_id] = r.last_sign_in_at;
       });
       return map;
     },
@@ -316,6 +332,18 @@ export default function VerificationDashboard({
                             <span className="text-xs text-muted-foreground truncate max-w-[200px]">
                               {unnamed ? "Name pending onboarding" : emailInfo.email}
                             </span>
+                          </div>
+                        )}
+                        {(m.created_at || (isGlobalAdmin && lastSignInsLoaded)) && (
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5 text-xs text-muted-foreground">
+                            {m.created_at && (
+                              <span>Joined {format(new Date(m.created_at), "dd MMM yyyy")}</span>
+                            )}
+                            {isGlobalAdmin && lastSignInsLoaded && (
+                              <span title={pendingMemberLastSignIns?.[m.id] ?? undefined}>
+                                Last sign-in: {formatLastLogin(pendingMemberLastSignIns?.[m.id], lastSignInsLoaded)}
+                              </span>
+                            )}
                           </div>
                         )}
                       </div>

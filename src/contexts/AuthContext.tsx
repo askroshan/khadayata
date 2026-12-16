@@ -27,7 +27,11 @@ interface AuthContextType {
   session: Session | null;
   loading: boolean;
   pendingAdminOtp: boolean;
-  signUp: (email: string, password: string) => Promise<{ error: Error | null }>;
+  signUp: (
+    email: string,
+    password: string,
+    profile?: { firstName?: string; lastName?: string },
+  ) => Promise<{ error: Error | null }>;
   signIn: (email: string, password: string) => Promise<{ error: Error | null; otpRequired?: boolean }>;
   verifyAdminOtp: (code: string) => Promise<{ error: Error | null }>;
   resendAdminOtp: () => Promise<{ error: Error | null }>;
@@ -118,12 +122,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => subscription.unsubscribe();
   }, []);
 
-  const signUp = async (email: string, password: string) => {
+  const signUp = async (
+    email: string,
+    password: string,
+    profile?: { firstName?: string; lastName?: string },
+  ) => {
     const normalized = normalizeSignupEmail(email);
+    const firstName = profile?.firstName?.trim() ?? "";
+    const lastName = profile?.lastName?.trim() ?? "";
     const { data, error } = await supabase.auth.signUp({
       email: normalized,
       password,
-      options: { emailRedirectTo: `${window.location.origin}/dashboard` },
+      options: {
+        emailRedirectTo: `${window.location.origin}/dashboard`,
+        ...(firstName || lastName
+          ? { data: { first_name: firstName, last_name: lastName } }
+          : {}),
+      },
     });
     if (isDuplicateSignup({ error, user: data?.user ?? null })) {
       return { error: new Error(DUPLICATE_SIGNUP_MESSAGE) };

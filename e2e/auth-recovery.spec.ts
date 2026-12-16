@@ -113,6 +113,8 @@ test.describe("password reset and signup (local)", () => {
     const email = `e2e-signup-${Date.now()}@example.com`;
     await page.goto("/auth");
     await page.getByRole("button", { name: /Don't have an account/i }).click();
+    await page.getByLabel(/^First Name$/i).fill("E2E");
+    await page.getByLabel(/^Last Name$/i).fill("Tester");
     await page.getByLabel(/^Email$/i).fill(email);
     await page.getByLabel(/^Password$/i).fill(OLD_PASS);
     await page.getByRole("button", { name: "Create Account" }).click();

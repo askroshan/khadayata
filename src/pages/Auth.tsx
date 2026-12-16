@@ -19,6 +19,7 @@ import { normalizeSignupEmail } from "@/lib/signup-uniqueness";
 
 const LOGO = "/Screenshot_2026-03-16_at_9.18.14_AM.png";
 
+const nameSchema = z.string().trim().min(1, "Please enter your first and last name").max(100, "Name is too long");
 const emailSchema = z.string().trim().email("Please enter a valid email");
 const passwordSchema = z.string().min(6, "Password must be at least 6 characters");
 
@@ -31,6 +32,8 @@ export default function Auth() {
   const [isForgotPassword, setIsForgotPassword] = useState(
     searchParams.get("mode") === "forgot" || location.pathname === "/forgot-password",
   );
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [otpCode, setOtpCode] = useState("");
@@ -87,6 +90,18 @@ export default function Auth() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const normalizedEmail = normalizeSignupEmail(email);
+    if (isSignUp) {
+      const fnResult = nameSchema.safeParse(firstName);
+      const lnResult = nameSchema.safeParse(lastName);
+      if (!fnResult.success || !lnResult.success) {
+        toast({
+          title: "Invalid name",
+          description: "Please enter both your first name and last name.",
+          variant: "destructive",
+        });
+        return;
+      }
+    }
     const emailResult = emailSchema.safeParse(normalizedEmail);
     if (!emailResult.success) { toast({ title: "Invalid email", description: emailResult.error.errors[0].message, variant: "destructive" }); return; }
     const pwResult = passwordSchema.safeParse(password);
@@ -131,7 +146,12 @@ export default function Auth() {
         // If the verification function is unreachable in local dev, local disposable check already ran above.
       }
     }
-    const result = isSignUp ? await signUp(normalizedEmail, password) : await signIn(normalizedEmail, password);
+    const result = isSignUp
+      ? await signUp(normalizedEmail, password, {
+          firstName: firstName.trim(),
+          lastName: lastName.trim(),
+        })
+      : await signIn(normalizedEmail, password);
     setSubmitting(false);
     if (result.error) { toast({ title: "Error", description: safeErrorMessage(result.error, isSignUp ? "We could not create your account. Please try again." : "The email or password you entered is incorrect."), variant: "destructive" }); }
     else if (isSignUp) { toast({ title: "Check your email", description: "We've sent you a verification link." }); }
@@ -267,6 +287,38 @@ export default function Auth() {
               ) : (
                 <>
                   <form onSubmit={handleSubmit} className="space-y-4">
+                    {isSignUp && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div className="space-y-2">
+                          <Label htmlFor="first-name">First Name</Label>
+                          <Input
+                            id="first-name"
+                            type="text"
+                            autoComplete="given-name"
+                            placeholder="First name"
+                            value={firstName}
+                            onChange={(e) => setFirstName(e.target.value)}
+                            required
+                            maxLength={100}
+                            className="h-11"
+                          />
+                        </div>
+                        <div className="space-y-2">
+                          <Label htmlFor="last-name">Last Name</Label>
+                          <Input
+                            id="last-name"
+                            type="text"
+                            autoComplete="family-name"
+                            placeholder="Last name"
+                            value={lastName}
+                            onChange={(e) => setLastName(e.target.value)}
+                            required
+                            maxLength={100}
+                            className="h-11"
+                          />
+                        </div>
+                      </div>
+                    )}
                     <div className="space-y-2">
                       <Label htmlFor="email">Email</Label>
                       <Input id="email" type="email" placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} required maxLength={255} className="h-11" />

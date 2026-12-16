@@ -34,6 +34,8 @@ async function signUpViaUi(page: import("@playwright/test").Page, email: string)
   await expect(signupToggle).toBeVisible({ timeout: 20_000 });
   await signupToggle.click();
   await expect(page.getByRole("button", { name: "Create Account" })).toBeVisible();
+  await page.getByLabel(/^First Name$/i).fill("E2E");
+  await page.getByLabel(/^Last Name$/i).fill("Signup");
   await page.getByLabel(/^Email$/i).fill(email);
   await page.getByLabel(/^Password$/i).fill(PASS);
   await page.getByRole("button", { name: "Create Account" }).click();

@@ -259,3 +259,14 @@ user correction, or operational gotcha must append an entry here (see
 - **Root cause**: `Admin.tsx` passed `startMasquerade` directly to `MembersTab` without navigating to `/dashboard` on success, and its `!isAnyAdmin || !canAccessAdmin(userRoles)` guard always rendered the Access Denied view even when `masquerade.active` was true.
 - **Guardrail**: Navigate to `/dashboard` (`replace: true`) immediately after `startMasquerade` succeeds in `Admin.tsx`, and redirect any non-admin user (`!isAnyAdmin || !canAccessAdmin(userRoles)`) on `/admin` directly to `/dashboard` instead of rendering Access Denied.
 - **Regression test**: `src/test/admin-masquerade-redirect.test.tsx`.
+
+## 2026-12-16 — Join form First/Last Name, Verification tab dates, and Emailit `Permission denied: full`
+- **Root cause**:
+  1. The Join (`Auth.tsx`) signup form only collected Email and Password, so `handle_new_user()` created `members` rows with empty names that displayed as `Pending Onboarding` until `/onboarding` was completed.
+  2. `VerificationDashboard.tsx` did not select `created_at` or query `get_member_last_sign_in` for pending onboarding members.
+  3. Emailit `POST /v2/email-verifications` returned `403 ForbiddenError ("Permission denied: full")` because the configured `EMAILIT_API_KEY` had Sending-Only scope rather than Full Access scope.
+- **Guardrail / fix**:
+  1. Added required First Name and Last Name inputs to the Join form in `src/pages/Auth.tsx` and passed `{ first_name, last_name }` in `supabase.auth.signUp({ options: { data } })` via `AuthContext.signUp`, which `handle_new_user()` already persists into `public.members`.
+  2. Added `created_at` (`Joined <dd MMM yyyy>`) and Global Admin `get_member_last_sign_in` (`Last sign-in: <formatted>`) to `VerificationDashboard.tsx`.
+  3. Documented that `EMAILIT_API_KEY` must be a Full Access key in Emailit for `/v2/email-verifications` to succeed (otherwise `provider.ts` falls back to DNS MX + Acumbamail).
+- **Regression tests**: `src/test/join-names-verification-dates.test.tsx`, `src/test/password-reset-flow.test.tsx`, `src/test/pages/pass16-auth-flows.test.tsx`, `e2e/account-signup-login.spec.ts`, `e2e/auth-recovery.spec.ts`.

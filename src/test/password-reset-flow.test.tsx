@@ -455,6 +455,8 @@ describe("Auth page signup guards (disposable and undeliverable email)", () => {
     const signUpSpy = vi.spyOn(supabase.auth, "signUp");
     renderApp(withToaster(<Auth />), { route: "/auth" });
     fireEvent.click(await screen.findByRole("button", { name: /Don't have an account/i }));
+    fireEvent.change(screen.getByLabelText(/^First Name$/i), { target: { value: "Temp" } });
+    fireEvent.change(screen.getByLabelText(/^Last Name$/i), { target: { value: "User" } });
     fireEvent.change(screen.getByLabelText(/^Email$/i), { target: { value: "temp@mailinator.com" } });
     fireEvent.change(screen.getByLabelText(/^Password$/i), { target: { value: "StrongPass1!" } });
     fireEvent.click(screen.getByRole("button", { name: /Create Account/i }));
@@ -483,6 +485,8 @@ describe("Auth page signup guards (disposable and undeliverable email)", () => {
 
     renderApp(withToaster(<Auth />), { route: "/auth" });
     fireEvent.click(await screen.findByRole("button", { name: /Don't have an account/i }));
+    fireEvent.change(screen.getByLabelText(/^First Name$/i), { target: { value: "Bad" } });
+    fireEvent.change(screen.getByLabelText(/^Last Name$/i), { target: { value: "Box" } });
     fireEvent.change(screen.getByLabelText(/^Email$/i), { target: { value: "badbox@permanent-domain.org" } });
     fireEvent.change(screen.getByLabelText(/^Password$/i), { target: { value: "StrongPass1!" } });
     fireEvent.click(screen.getByRole("button", { name: /Create Account/i }));

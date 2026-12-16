@@ -434,8 +434,14 @@ describe("Pass 16 auth flows (real Kong)", () => {
     });
     await clickSafe(user, screen.getByRole("button", { name: /Don't have an account/i }));
     await waitFor(() => expect(screen.getByRole("button", { name: /Create Account/i })).toBeInTheDocument());
+    const fn = screen.getByLabelText(/^First Name$/i) as HTMLInputElement;
+    const ln = screen.getByLabelText(/^Last Name$/i) as HTMLInputElement;
     const em = screen.getByLabelText(/^Email$/i) as HTMLInputElement;
     const pw = screen.getByLabelText(/^Password$/i) as HTMLInputElement;
+    await user.clear(fn);
+    await user.type(fn, "Test");
+    await user.clear(ln);
+    await user.type(ln, "Member");
     await user.clear(em);
     await user.type(em, email);
     await user.clear(pw);
