@@ -93,7 +93,7 @@ export default function PublicLayout({ children, title, description }: {
                 >
                   Sign In
                 </Link>
-                <Link to="/auth" style={{
+                <Link to="/auth?mode=signup" style={{
                   padding: "9px 22px", borderRadius: 50, fontSize: 13, fontWeight: 700, color: "#fff",
                   background: "linear-gradient(135deg,#F39C12,#E91E63)",
                   textDecoration: "none", boxShadow: "0 4px 18px rgba(243,156,18,.42)",

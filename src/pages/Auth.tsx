@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Navigate, useLocation, useSearchParams } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { Button } from "@/components/ui/button";
@@ -28,10 +28,20 @@ export default function Auth() {
   const location = useLocation();
   const [searchParams] = useSearchParams();
   const redirectTo = searchParams.get("redirect") ?? "/dashboard";
-  const [isSignUp, setIsSignUp] = useState(false);
+  const [isSignUp, setIsSignUp] = useState(searchParams.get("mode") === "signup");
   const [isForgotPassword, setIsForgotPassword] = useState(
     searchParams.get("mode") === "forgot" || location.pathname === "/forgot-password",
   );
+  const modeParam = searchParams.get("mode");
+  useEffect(() => {
+    if (modeParam === "signup") {
+      setIsSignUp(true);
+      setIsForgotPassword(false);
+    } else if (modeParam === "forgot") {
+      setIsForgotPassword(true);
+      setIsSignUp(false);
+    }
+  }, [modeParam]);
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");

@@ -3,6 +3,8 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
+import fs from "node:fs";
+import path from "node:path";
 
 const mockSignUp = vi.fn();
 const mockSignIn = vi.fn();
@@ -73,13 +75,13 @@ vi.mock("@/components/SEOMeta", () => ({
 import Auth from "@/pages/Auth";
 import VerificationDashboard from "@/components/admin/VerificationDashboard";
 
-function createQueryWrapper() {
+function createQueryWrapper(initialEntries?: string[]) {
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   return ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={qc}>
-      <MemoryRouter>{children}</MemoryRouter>
+      <MemoryRouter initialEntries={initialEntries}>{children}</MemoryRouter>
     </QueryClientProvider>
   );
 }
@@ -110,6 +112,28 @@ describe("Join form First Name & Last Name (TDD)", () => {
 
     expect(screen.getByLabelText(/First Name/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/Last Name/i)).toBeInTheDocument();
+  });
+
+  it("opens directly in Sign Up mode with First Name and Last Name when visiting /auth?mode=signup", () => {
+    const Wrapper = createQueryWrapper(["/auth?mode=signup"]);
+    render(<Auth />, { wrapper: Wrapper });
+
+    expect(screen.getByLabelText(/First Name/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Last Name/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Create Account/i })).toBeInTheDocument();
+  });
+
+  it("links Join Free buttons in PublicLayout and Index to /auth?mode=signup", () => {
+    const publicLayoutSrc = fs.readFileSync(
+      path.resolve(process.cwd(), "src/components/PublicLayout.tsx"),
+      "utf8",
+    );
+    const indexSrc = fs.readFileSync(
+      path.resolve(process.cwd(), "src/pages/Index.tsx"),
+      "utf8",
+    );
+    expect(publicLayoutSrc).toMatch(/to="\/auth\?mode=signup"[\s\S]{0,600}?Join Free/);
+    expect(indexSrc).toMatch(/to="\/auth\?mode=signup"[\s\S]{0,600}?Join Free/);
   });
 
   it("blocks Sign Up when First Name or Last Name is blank", async () => {

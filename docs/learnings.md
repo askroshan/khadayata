@@ -270,3 +270,8 @@ user correction, or operational gotcha must append an entry here (see
   2. Added `created_at` (`Joined <dd MMM yyyy>`) and Global Admin `get_member_last_sign_in` (`Last sign-in: <formatted>`) to `VerificationDashboard.tsx`.
   3. Documented that `EMAILIT_API_KEY` must be a Full Access key in Emailit for `/v2/email-verifications` to succeed (otherwise `provider.ts` falls back to DNS MX + Acumbamail).
 - **Regression tests**: `src/test/join-names-verification-dates.test.tsx`, `src/test/password-reset-flow.test.tsx`, `src/test/pages/pass16-auth-flows.test.tsx`, `e2e/account-signup-login.spec.ts`, `e2e/auth-recovery.spec.ts`.
+
+## 2026-12-19 — Join Free button opened Sign In mode instead of Sign Up
+- **Root cause**: Every `Join Free` / `Join Community` / `Register Free` CTA in `PublicLayout.tsx` and `Index.tsx` linked to `/auth`, and `src/pages/Auth.tsx` defaulted `isSignUp` to `false`, so clicking `Join Free` opened the Sign In form without the First Name / Last Name inputs.
+- **Guardrail / fix**: Initialize and sync `isSignUp` in `src/pages/Auth.tsx` from `?mode=signup`, and link all Join / Register CTAs in `PublicLayout.tsx` and `Index.tsx` to `/auth?mode=signup`.
+- **Regression tests**: `src/test/join-names-verification-dates.test.tsx`, `src/test/navigation-integrity.test.ts`.

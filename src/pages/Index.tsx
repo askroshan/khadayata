@@ -241,7 +241,7 @@ export default function Index() {
                   border: "1.5px solid #E8A317", color: "#2E2E2E", textDecoration: "none",
                   background: "transparent", transition: "background .2s",
                 }}>Sign In</Link>
-                <Link to="/auth" style={{
+                <Link to="/auth?mode=signup" style={{
                   padding: "9px 22px", borderRadius: 50, fontSize: 13, fontWeight: 700, color: "#fff",
                   background: "linear-gradient(135deg,#F39C12,#E91E63)",
                   textDecoration: "none", boxShadow: "0 4px 18px rgba(243,156,18,.45)",
@@ -288,7 +288,7 @@ export default function Index() {
               Connecting {totalMembers != null ? `${totalMembers.toLocaleString()}+` : ""} Khadayata families across {totalCountries != null ? totalCountries : ""} countries — through verified membership, events, heritage, and business.
             </p>
             <div style={{ display: "flex", gap: 14, marginTop: 36, flexWrap: "wrap" }}>
-              <Link to="/auth" style={{
+              <Link to="/auth?mode=signup" style={{
                 display: "flex", alignItems: "center", gap: 8,
                 padding: "14px 32px", borderRadius: 50, fontSize: 15, fontWeight: 700, color: "#fff",
                 background: "linear-gradient(135deg,#F39C12,#E91E63)",
@@ -474,7 +474,7 @@ export default function Index() {
             <div style={{ textAlign: "center", padding: "48px 0", color: "rgba(46,46,46,0.6)" }}>
               <Users size={40} style={{ margin: "0 auto 12px", opacity: 0.2, display: "block" }} />
               <p>Be among the first to join our growing community.</p>
-              <Link to="/auth" style={{ display: "inline-flex", alignItems: "center", gap: 6, marginTop: 16, padding: "10px 24px", borderRadius: 50, fontSize: 13, fontWeight: 700, color: "#fff", background: "linear-gradient(135deg,#43A047,#1E88E5)", textDecoration: "none" }}>
+              <Link to="/auth?mode=signup" style={{ display: "inline-flex", alignItems: "center", gap: 6, marginTop: 16, padding: "10px 24px", borderRadius: 50, fontSize: 13, fontWeight: 700, color: "#fff", background: "linear-gradient(135deg,#43A047,#1E88E5)", textDecoration: "none" }}>
                 Join Now <ArrowRight size={15} />
               </Link>
             </div>
@@ -751,7 +751,7 @@ export default function Index() {
           <p style={{ marginTop: 16, fontSize: 17, color: "rgba(255,255,255,0.95)", maxWidth: 520, margin: "16px auto 0", lineHeight: 1.65 }}>
             Create your free account today and become part of the world's most connected Khadayata community platform.
           </p>
-          <Link to="/auth" style={{
+          <Link to="/auth?mode=signup" style={{
             display: "inline-flex", alignItems: "center", gap: 10, marginTop: 40,
             padding: "16px 42px", borderRadius: 50, fontSize: 16, fontWeight: 800, color: TEXT_ACCENT.saffron,
             background: "#fff", textDecoration: "none",
