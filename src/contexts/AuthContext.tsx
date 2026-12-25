@@ -26,6 +26,7 @@ import {
   extractSafeErrorAttributes,
   setSentryUser,
 } from "@/lib/sentry-logging";
+import { appMetrics } from "@/lib/sentry-metrics";
 
 interface AuthContextType {
   user: User | null;
@@ -227,6 +228,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           "khadayata.auth.outcome": "ok",
           "khadayata.auth.otp_required": false,
         });
+        appMetrics.count("khadayata.auth.event", 1, {
+          attributes: {
+            "khadayata.auth.action": "sign_in",
+            "khadayata.auth.outcome": "ok",
+          },
+        });
       }
 
       return { error: null, otpRequired: false };
@@ -261,6 +268,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     appLogger.info("Admin OTP verified", {
       "khadayata.auth.action": "admin_otp_verify",
       "khadayata.auth.outcome": "verified",
+    });
+    appMetrics.count("khadayata.auth.event", 1, {
+      attributes: {
+        "khadayata.auth.action": "admin_otp_verify",
+        "khadayata.auth.outcome": "verified",
+      },
     });
     setPendingAdminOtp(false);
     return { error: null };

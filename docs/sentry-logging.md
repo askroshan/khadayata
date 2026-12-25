@@ -78,3 +78,28 @@ sentry log list --query "severity:error"
 sentry log list --query "khadayata.auth.action:admin_otp_verify"
 sentry log tail
 ```
+
+## Metrics (`src/lib/sentry-metrics.ts`)
+
+`@sentry/react` (`^11.17.0`, minimum `10.25.0`) metrics are wired with `beforeSendMetric` (reusing `scrubLogAttributes`):
+
+```ts
+import { appMetrics } from "@/lib/sentry-metrics";
+
+appMetrics.count("khadayata.auth.event", 1, {
+  attributes: { "khadayata.auth.action": "sign_in", "khadayata.auth.outcome": "ok" },
+});
+appMetrics.gauge("khadayata.cache.items", 42);
+appMetrics.distribution("khadayata.api.latency", 123.4, {
+  unit: "millisecond",
+  attributes: { route: "/directory" },
+});
+```
+
+## Browser Profiling (`src/instrument.ts`)
+
+`Sentry.browserProfilingIntegration()` is enabled alongside `browserTracingIntegration()` with:
+- `profileSessionSampleRate`: `0.1` in production, `1.0` locally.
+- `profileLifecycle`: `"trace"` (profiles automatically follow traced spans).
+
+Note: browser profiling requires the `Document-Policy: js-profiling` response header on Chromium browsers.
