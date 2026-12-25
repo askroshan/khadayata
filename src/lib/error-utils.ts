@@ -1,6 +1,7 @@
 // Backend errors (Postgres, PostgREST, GoTrue) carry schema, constraint and
 // policy detail. They are useful in the console, never in the interface.
 // Use safeErrorMessage() anywhere an error is shown to a visitor or a member.
+import { appLogger, extractSafeErrorAttributes } from "@/lib/sentry-logging";
 
 const FRIENDLY_BY_CODE: Record<string, string> = {
   "23505": "That already exists. Please check the details and try again.",
@@ -34,7 +35,10 @@ function isBackendError(err: Record<string, unknown>): boolean {
 
 export function safeErrorMessage(error: unknown, fallback = GENERIC_ERROR_MESSAGE): string {
   if (error) {
-    console.error("Handled error:", error);
+    if (import.meta.env.DEV) {
+      console.error("Handled error:", error);
+    }
+    appLogger.error("Handled application error", extractSafeErrorAttributes(error));
   }
 
   const err = error as { code?: string; message?: string } | null;

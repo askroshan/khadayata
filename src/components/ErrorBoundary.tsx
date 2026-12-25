@@ -23,6 +23,7 @@ export class ErrorBoundary extends Component<Props, State> {
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     Sentry.captureException(error, {
+      tags: { boundary: "app_root" },
       extra: { componentStack: errorInfo.componentStack },
     });
   }
