@@ -7,6 +7,7 @@ export const ACUMBAMAIL_SEND_ONE_API = "https://acumbamail.com/api/1/sendOne/";
 export const ACUMBAMAIL_SEARCH_SUBSCRIBER_API = "https://acumbamail.com/api/1/searchSubscriber/";
 export const EMAILIT_API = "https://api.emailit.com/v2/emails";
 export const EMAILIT_VERIFY_API = "https://api.emailit.com/v2/email-verifications";
+export const TOMBA_VERIFY_API = "https://api.tomba.io/v1/email-verifier";
 export const DEFAULT_MIN_CONFIDENCE_SCORE = 80;
 
 // Common temporary / disposable email domains blocked immediately before
@@ -66,6 +67,8 @@ export interface EmailMessage {
 export interface EmailProviderOptions {
   acumbamailAuthToken?: string;
   emailitApiKey?: string;
+  tombaApiKey?: string;
+  tombaSecretKey?: string;
   timeoutMs?: number;
   fetchImpl?: typeof fetch;
   /** Require high-confidence bounce-risk verification before sending (default: true). */
@@ -81,6 +84,7 @@ export interface EmailVerificationResult {
   allowed: boolean;
   score: number;
   emailitScore?: number;
+  tombaScore?: number;
   acumbamailAdjustment?: number;
   acumbamailStatus?: "clean" | "hard_bounce" | "soft_bounce" | "complaint" | "unsubscribed" | "unknown";
   risk: string;
@@ -303,11 +307,93 @@ async function verifyViaAcumbamailAndMx(
   };
 }
 
+async function verifyViaTomba(
+  normalized: string,
+  tombaApiKey: string,
+  tombaSecretKey: string,
+  existingAcumbaRep: { status: NonNullable<EmailVerificationResult["acumbamailStatus"]>; adjustment: number },
+  minScore: number,
+  fetchImpl: typeof fetch,
+  timeoutMs: number,
+): Promise<EmailVerificationResult | null> {
+  try {
+    const url = `${TOMBA_VERIFY_API}?email=${encodeURIComponent(normalized)}`;
+    const res = await fetchWithTimeout(
+      fetchImpl,
+      url,
+      {
+        method: "GET",
+        headers: {
+          "X-Tomba-Key": tombaApiKey,
+          "X-Tomba-Secret": tombaSecretKey,
+          Accept: "application/json",
+        },
+      },
+      Math.min(timeoutMs, 10000),
+    );
+    if (!res.ok) return null;
+
+    const payload = (await parseResponseBody(res)) as {
+      data?: { email?: Record<string, unknown> };
+    };
+    const emailData = payload.data?.email;
+    if (!emailData || typeof emailData !== "object") return null;
+
+    const tombaScore = typeof emailData.score === "number" ? emailData.score : 0;
+    const status = typeof emailData.status === "string" ? emailData.status.toLowerCase() : "unknown";
+    const result = typeof emailData.result === "string" ? emailData.result.toLowerCase() : status;
+    const isDisposable = emailData.disposable === true;
+
+    const hardBlockedByAcumba =
+      existingAcumbaRep.status === "hard_bounce" || existingAcumbaRep.status === "complaint";
+
+    const combinedScore = hardBlockedByAcumba || isDisposable
+      ? 0
+      : Math.max(0, Math.min(100, tombaScore + existingAcumbaRep.adjustment));
+
+    const isDeliverable = result === "deliverable" || status === "valid" || status === "deliverable";
+    const allowed =
+      isDeliverable &&
+      !isDisposable &&
+      !hardBlockedByAcumba &&
+      combinedScore >= minScore;
+
+    return {
+      email: normalized,
+      allowed,
+      score: combinedScore,
+      tombaScore,
+      acumbamailStatus: existingAcumbaRep.status,
+      acumbamailAdjustment: existingAcumbaRep.adjustment,
+      risk: allowed ? "low" : "high",
+      result: hardBlockedByAcumba ? existingAcumbaRep.status : isDeliverable && allowed ? "safe" : result,
+      reason: allowed
+        ? `Verified via Tomba fallback (status=${status}, score=${tombaScore})`
+        : isDisposable
+          ? "Temporary or disposable email addresses are not allowed"
+          : hardBlockedByAcumba
+            ? `Blocked by Acumbamail reputation (${existingAcumbaRep.status})`
+            : `Rejected by Tomba fallback (result=${result}, status=${status}, combined_score=${combinedScore}, min=${minScore})`,
+      isDisposable,
+      provider: "combined",
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function verifyEmailDeliverability(
   email: string,
   options: Pick<
     EmailProviderOptions,
-    "acumbamailAuthToken" | "emailitApiKey" | "fetchImpl" | "timeoutMs" | "minConfidenceScore" | "verificationMode"
+    | "acumbamailAuthToken"
+    | "emailitApiKey"
+    | "tombaApiKey"
+    | "tombaSecretKey"
+    | "fetchImpl"
+    | "timeoutMs"
+    | "minConfidenceScore"
+    | "verificationMode"
   >,
 ): Promise<EmailVerificationResult> {
   const normalized = email.trim().toLowerCase();
@@ -351,14 +437,23 @@ export async function verifyEmailDeliverability(
   }
 
   const emailitKey = (options.emailitApiKey ?? "").trim();
+  const tombaApiKey = (options.tombaApiKey ?? "").trim();
+  const tombaSecretKey = (options.tombaSecretKey ?? "").trim();
   const acumbamailToken = (options.acumbamailAuthToken ?? "").trim();
   const fetchImpl = options.fetchImpl ?? fetch;
   const timeoutMs = options.timeoutMs ?? 15000;
   const mode = options.verificationMode ?? "fast";
 
   if (!emailitKey) {
+    const acumbaRep = acumbamailToken
+      ? await checkAcumbamailReputation(normalized, acumbamailToken, fetchImpl, Math.min(timeoutMs, 8000))
+      : { status: "unknown" as const, adjustment: 0 };
+    if (tombaApiKey && tombaSecretKey) {
+      const tombaRes = await verifyViaTomba(normalized, tombaApiKey, tombaSecretKey, acumbaRep, minScore, fetchImpl, timeoutMs);
+      if (tombaRes) return tombaRes;
+    }
     if (acumbamailToken) {
-      return verifyViaAcumbamailAndMx(normalized, acumbamailToken, null, minScore, fetchImpl, timeoutMs);
+      return verifyViaAcumbamailAndMx(normalized, acumbamailToken, acumbaRep, minScore, fetchImpl, timeoutMs);
     }
     return {
       email: normalized,
@@ -366,7 +461,7 @@ export async function verifyEmailDeliverability(
       score: 0,
       risk: "high",
       result: "unverified",
-      reason: "Email verification unavailable (missing EMAILIT_API_KEY and ACUMBAMAIL_AUTH_TOKEN)",
+      reason: "Email verification unavailable (missing EMAILIT_API_KEY, TOMBA keys, and ACUMBAMAIL_AUTH_TOKEN)",
       provider: "combined",
     };
   }
@@ -393,6 +488,10 @@ export async function verifyEmailDeliverability(
 
     const data = (await parseResponseBody(emailitRes)) as Record<string, unknown>;
     if (!emailitRes.ok) {
+      if (tombaApiKey && tombaSecretKey && (emailitRes.status === 403 || emailitRes.status >= 500)) {
+        const tombaRes = await verifyViaTomba(normalized, tombaApiKey, tombaSecretKey, acumbaRep, minScore, fetchImpl, timeoutMs);
+        if (tombaRes) return tombaRes;
+      }
       if (acumbamailToken && (emailitRes.status === 403 || emailitRes.status >= 500)) {
         return verifyViaAcumbamailAndMx(normalized, acumbamailToken, acumbaRep, minScore, fetchImpl, timeoutMs);
       }
@@ -570,6 +669,8 @@ export async function sendTransactionalEmail(
         verifyEmailDeliverability(recipient, {
           acumbamailAuthToken: acumbamailToken,
           emailitApiKey: emailitKey,
+          tombaApiKey: options.tombaApiKey,
+          tombaSecretKey: options.tombaSecretKey,
           fetchImpl,
           timeoutMs: Math.min(timeoutMs, 15000),
           minConfidenceScore: options.minConfidenceScore,

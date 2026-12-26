@@ -233,4 +233,31 @@ describe("sendTransactionalEmail (verified Acumbamail primary, EmailIT fallback)
     expect(res.status).toBe(500);
     expect(fetchMock).not.toHaveBeenCalled();
   });
+
+  it("falls back to Tomba verifier when EmailIT returns HTTP 500", async () => {
+    const fetchMock = vi.fn().mockImplementation(async (url: string) => {
+      if (url === EMAILIT_VERIFY_API) return jsonResponse({ error: "EmailIT down" }, 500);
+      if (url.startsWith("https://api.tomba.io/v1/email-verifier?email=")) {
+        return jsonResponse({
+          data: { email: { status: "valid", result: "deliverable", score: 95, disposable: false } },
+        });
+      }
+      if (url === ACUMBAMAIL_SEARCH_SUBSCRIBER_API) return jsonResponse([]);
+      throw new Error(`Unexpected URL ${url}`);
+    });
+
+    const { verifyEmailDeliverability } = await import("../../supabase/functions/send-email/provider");
+    const res = await verifyEmailDeliverability("member@example.org", {
+      emailitApiKey: "emailit-key",
+      tombaApiKey: "ta_test",
+      tombaSecretKey: "ts_test",
+      acumbamailAuthToken: "acumba-token",
+      fetchImpl: fetchMock,
+    });
+
+    expect(res.allowed).toBe(true);
+    expect(res.result).toBe("safe");
+    expect(res.tombaScore).toBe(95);
+    expect(res.reason).toContain("Tomba fallback");
+  });
 });
