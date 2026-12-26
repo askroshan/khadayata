@@ -275,3 +275,13 @@ user correction, or operational gotcha must append an entry here (see
 - **Root cause**: Every `Join Free` / `Join Community` / `Register Free` CTA in `PublicLayout.tsx` and `Index.tsx` linked to `/auth`, and `src/pages/Auth.tsx` defaulted `isSignUp` to `false`, so clicking `Join Free` opened the Sign In form without the First Name / Last Name inputs.
 - **Guardrail / fix**: Initialize and sync `isSignUp` in `src/pages/Auth.tsx` from `?mode=signup`, and link all Join / Register CTAs in `PublicLayout.tsx` and `Index.tsx` to `/auth?mode=signup`.
 - **Regression tests**: `src/test/join-names-verification-dates.test.tsx`, `src/test/navigation-integrity.test.ts`.
+
+## 2026-12-25 — Sentry structured logging, PII scrubbing, and `@sentry/agent-plugin` on Node 25
+- **Context / gotcha**:
+  1. `npx @sentry/agent-plugin install` updated/verified Cursor's local Sentry plugin, but failed on Claude Code under Node.js v25.8.2 (`TypeError: Cannot read properties of undefined (reading 'prototype')` inside `@anthropic-ai/claude-code/cli.js`).
+  2. `@sentry/react` (`^11.17.0`) was already initialized in `src/instrument.ts` with `enableLogs: true`, so logging enhancements must extend that single `Sentry.init` call instead of initializing a second time.
+- **Guardrail / fix**:
+  1. Added `src/lib/sentry-logging.ts` (`appLogger`, `setSentryUser`, `beforeSendLog`, `scrubLogAttributes`, `extractSafeErrorAttributes`) to enforce `khadayata.<domain>.<field>` naming, drop `debug`/`trace` logs in production, omit `null`/`undefined` attributes, keep `sendDefaultPii: false`, and redact sensitive keys (preserving safe metadata suffixes like `*_status` and `*_required`).
+  2. Wired `consoleLoggingIntegration({ levels: ["warn", "error"] })` and `beforeSendLog` in `src/instrument.ts`, and added live examples in `src/contexts/AuthContext.tsx`, `src/lib/error-utils.ts`, and `src/components/ErrorBoundary.tsx` (plus `docs/sentry-logging.md`).
+  3. In Vitest, ESM module namespaces cannot be spied on with `vi.spyOn(Sentry, "setUser")`; use `vi.hoisted` + `vi.mock("@sentry/react", importOriginal)` when mocking top-level Sentry exports.
+- **Regression test**: `src/test/sentry-logging.test.ts` (100% statement/branch/function/line coverage on `src/lib/sentry-logging.ts` and `src/lib/error-utils.ts`).

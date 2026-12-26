@@ -379,8 +379,12 @@ describe("Pass 16 auth flows (real Kong)", () => {
     // Signup error toast arm (isSignUp ? create-account copy)
     await clickSafe(user, screen.getByRole("button", { name: /Don't have an account/i }));
     await waitFor(() => expect(document.body.textContent).toMatch(/Create Account|Join/i));
+    const suFirst = screen.getByLabelText(/^First Name$/i) as HTMLInputElement;
+    const suLast = screen.getByLabelText(/^Last Name$/i) as HTMLInputElement;
     const suEmail = screen.getByLabelText(/^Email$/i) as HTMLInputElement;
     const suPass = screen.getByLabelText(/^Password$/i) as HTMLInputElement;
+    fireEvent.change(suFirst, { target: { value: "Taken" } });
+    fireEvent.change(suLast, { target: { value: "User" } });
     fireEvent.change(suEmail, { target: { value: "taken-user@example.com" } });
     fireEvent.change(suPass, { target: { value: "TestPass123!" } });
     const signUpFail = vi.spyOn(supabase.auth, "signUp").mockResolvedValueOnce({

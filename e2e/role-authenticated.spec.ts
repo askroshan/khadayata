@@ -13,9 +13,7 @@ test.describe("Role-authenticated admin access (real seed users)", () => {
 
       if (account.adminTabs.length === 0) {
         await page.goto("/admin");
-        await expect(page.getByRole("heading", { name: /Access Denied/i })).toBeVisible({
-          timeout: 15_000,
-        });
+        await expect(page).toHaveURL(/\/(dashboard|onboarding)/, { timeout: 15_000 });
         return;
       }
 

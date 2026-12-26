@@ -21,6 +21,12 @@ import {
   isDuplicateSignup,
   normalizeSignupEmail,
 } from "@/lib/signup-uniqueness";
+import {
+  appLogger,
+  extractSafeErrorAttributes,
+  setSentryUser,
+} from "@/lib/sentry-logging";
+import { appMetrics } from "@/lib/sentry-metrics";
 
 interface AuthContextType {
   user: User | null;
@@ -103,6 +109,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const applySession = (event: string, next: Session | null) => {
       setSession(next);
       setUser(next?.user ?? null);
+      setSentryUser(next?.user?.id ?? null);
       const signedOut = event === "SIGNED_OUT" || (event === "GET_SESSION" && !next);
       if (next || signedOut) {
         setMasquerade(syncMasqueradeState(next?.user?.id ?? null, localStorage));
@@ -141,6 +148,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       },
     });
     if (isDuplicateSignup({ error, user: data?.user ?? null })) {
+      appLogger.warn("Signup blocked due to duplicate email", {
+        "khadayata.auth.action": "signup",
+        "khadayata.auth.outcome": "duplicate",
+      });
       return { error: new Error(DUPLICATE_SIGNUP_MESSAGE) };
     }
     if (!error) {
@@ -149,8 +160,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           body: { email: normalized, type: "signup", redirect_origin: window.location.origin },
         });
         if (emailErr) throw emailErr;
+        appLogger.info("Signup completed and verification email dispatched", {
+          "khadayata.auth.action": "signup",
+          "khadayata.auth.outcome": "ok",
+          "khadayata.auth.email_status": "sent",
+        });
       } catch (emailErr) {
-        console.error("Failed to send verification email:", emailErr);
+        if (import.meta.env.DEV) {
+          console.error("Failed to send verification email:", emailErr);
+        }
+        appLogger.error("Failed to dispatch signup verification email", {
+          "khadayata.auth.action": "signup",
+          "khadayata.auth.outcome": "error",
+          "khadayata.auth.email_status": "failed",
+          ...extractSafeErrorAttributes(emailErr),
+        });
         return { error: new Error("Signup successful but email verification failed. Please contact support.") };
       }
     }
@@ -177,6 +201,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             /^(https?:\/\/)?(127\.0\.0\.1|localhost)(:\d+)?/i.test(
               import.meta.env.VITE_SUPABASE_URL ?? ""
             );
+          appLogger.warn("Admin OTP dispatch failed during sign-in", {
+            "khadayata.auth.action": "admin_otp_send",
+            "khadayata.auth.outcome": "failed",
+            "khadayata.auth.local_bypass": isLocalDev,
+            ...extractSafeErrorAttributes(otpErr),
+          });
           if (isLocalDev) {
             markAdminOtpVerifiedInSession(signedInUser.id);
             return { error: null, otpRequired: false };
@@ -185,10 +215,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           return { error: new Error("Could not send admin verification code. Please try again.") };
         }
         if (otpData?.required) {
+          appLogger.info("Admin OTP challenge required", {
+            "khadayata.auth.action": "admin_otp_send",
+            "khadayata.auth.otp_required": true,
+          });
           setPendingAdminOtp(true);
           return { error: null, otpRequired: true };
         }
         markAdminOtpVerifiedInSession(signedInUser.id);
+        appLogger.info("Member signed in", {
+          "khadayata.auth.action": "sign_in",
+          "khadayata.auth.outcome": "ok",
+          "khadayata.auth.otp_required": false,
+        });
+        appMetrics.count("khadayata.auth.event", 1, {
+          attributes: {
+            "khadayata.auth.action": "sign_in",
+            "khadayata.auth.outcome": "ok",
+          },
+        });
       }
 
       return { error: null, otpRequired: false };
@@ -199,18 +244,37 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const verifyAdminOtp = async (code: string) => {
     if (!isValidOtpCode(code)) {
+      appLogger.warn("Admin OTP rejected locally for invalid format", {
+        "khadayata.auth.action": "admin_otp_verify",
+        "khadayata.auth.outcome": "invalid_format",
+      });
       return { error: new Error("Please enter a valid 6-digit verification code.") };
     }
     const { data, error } = await supabase.functions.invoke("admin-login-otp", {
       body: { action: "verify", code },
     });
     if (error || !data?.verified) {
+      appLogger.warn("Admin OTP verification failed", {
+        "khadayata.auth.action": "admin_otp_verify",
+        "khadayata.auth.outcome": "failed",
+        ...extractSafeErrorAttributes(error),
+      });
       const msg = (data as { error?: string } | null)?.error ?? error?.message ?? "Invalid verification code.";
       return { error: new Error(msg) };
     }
     if (user) {
       markAdminOtpVerifiedInSession(user.id);
     }
+    appLogger.info("Admin OTP verified", {
+      "khadayata.auth.action": "admin_otp_verify",
+      "khadayata.auth.outcome": "verified",
+    });
+    appMetrics.count("khadayata.auth.event", 1, {
+      attributes: {
+        "khadayata.auth.action": "admin_otp_verify",
+        "khadayata.auth.outcome": "verified",
+      },
+    });
     setPendingAdminOtp(false);
     return { error: null };
   };
@@ -243,13 +307,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const result = await beginMasquerade(masqueradeDeps(), targetUserId, targetLabel);
       if (result.error) {
+        appLogger.warn("Admin masquerade start failed", {
+          "khadayata.masquerade.action": "start",
+          "khadayata.masquerade.outcome": "error",
+          "khadayata.masquerade.target_user_id": targetUserId.trim(),
+        });
         const { data } = await supabase.auth.getSession();
         setMasquerade(syncMasqueradeState(data.session?.user?.id ?? null, localStorage));
         return { error: new Error(result.error) };
       }
+      appLogger.info("Admin masquerade started", {
+        "khadayata.masquerade.action": "start",
+        "khadayata.masquerade.outcome": "ok",
+        "khadayata.masquerade.target_user_id": targetUserId.trim(),
+      });
       setMasquerade(syncMasqueradeState(targetUserId.trim(), localStorage));
       return { error: null };
     } catch (err) {
+      appLogger.error("Admin masquerade start threw", {
+        "khadayata.masquerade.action": "start",
+        "khadayata.masquerade.outcome": "exception",
+        ...extractSafeErrorAttributes(err),
+      });
       return { error: err instanceof Error ? err : new Error("Could not start masquerade.") };
     }
   };
@@ -257,10 +336,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const stopMasquerade = async () => {
     try {
       const result = await endMasquerade(masqueradeDeps());
+      const level = result.error ? "warn" : "info";
+      appLogger[level]("Admin masquerade stopped", {
+        "khadayata.masquerade.action": "stop",
+        "khadayata.masquerade.outcome": result.error ? "error" : "ok",
+      });
       const { data } = await supabase.auth.getSession();
       setMasquerade(syncMasqueradeState(data.session?.user?.id ?? null, localStorage));
       return { error: result.error ? new Error(result.error) : null };
     } catch (err) {
+      appLogger.error("Admin masquerade stop threw", {
+        "khadayata.masquerade.action": "stop",
+        "khadayata.masquerade.outcome": "exception",
+        ...extractSafeErrorAttributes(err),
+      });
       return { error: err instanceof Error ? err : new Error("Could not switch back to your admin account.") };
     }
   };
